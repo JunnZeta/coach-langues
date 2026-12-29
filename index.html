@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Coach Langues IA : sessions courtes de 5 minutes pour progresser en anglais (en-US) et en portugais brésilien (pt-BR), avec coach IA optionnel et banque d’exercices hors-ligne.">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#0f766e">
+  <!--
+    Politique de sécurité du contenu (CSP) :
+    - tout le code et les styles sont servis localement (GitHub Pages / serveur statique) ;
+    - seuls des appels HTTPS (API IA configurée par l’utilisateur) et localhost sont autorisés.
+  -->
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self' https: http://localhost:* http://127.0.0.1:*; object-src 'none'; base-uri 'self'; form-action 'self'">
+  <title>Coach Langues IA — Anglais &amp; Portugais brésilien</title>
+  <link rel="stylesheet" href="./css/styles.css">
+</head>
+<body>
+  <a class="skip-link" href="#app">Aller au contenu principal</a>
+
+  <div class="app-shell">
+    <header class="site-header">
+      <div class="container site-header__inner">
+        <a class="brand" href="#/accueil" aria-label="Coach Langues IA — Accueil">
+          <span class="brand__mark" aria-hidden="true">CL</span>
+          <span class="brand__text">
+            <span class="brand__name">Coach Langues IA</span>
+            <span class="brand__tagline">Anglais &amp; Portugais brésilien</span>
+          </span>
+        </a>
+        <nav class="site-nav" id="main-nav" aria-label="Navigation principale"></nav>
+      </div>
+    </header>
+
+    <main id="app" class="site-main container" tabindex="-1">
+      <section class="card view" aria-labelledby="loading-title">
+        <h1 id="loading-title" class="view__title">Chargement…</h1>
+        <p class="lead">Préparation de votre espace d’entraînement.</p>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="container site-footer__inner">
+        <p>Vos données de progression et votre clé API restent stockées uniquement dans ce navigateur.</p>
+      </div>
+    </footer>
+  </div>
+
+  <!-- Zones d’annonces accessibles et notifications, remplies par js/app.js -->
+  <div id="toast-region" class="toast-region" aria-live="polite" aria-atomic="true"></div>
+  <div id="sr-announcer" class="sr-only" aria-live="polite" aria-atomic="true"></div>
+
+  <noscript>
+    <div class="noscript-banner">
+      <p>Coach Langues IA a besoin de JavaScript pour fonctionner. Activez JavaScript dans votre navigateur puis rechargez la page.</p>
+    </div>
+  </noscript>
+
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>
