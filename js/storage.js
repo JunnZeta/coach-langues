@@ -23,13 +23,15 @@ export const EXPORT_FORMAT = "coach-langues";
 export const EXPORT_VERSION = 1;
 
 export const DEFAULT_BASE_URL = "https://openrouter.ai/api/v1";
-export const DEFAULT_MODEL = "z-ai/glm-5.3:free";
+export const DEFAULT_MODEL = "openrouter/free";
+// Ancien modèle par défaut, souvent saturé (HTTP 429) : migré automatiquement.
+const LEGACY_DEFAULT_MODEL = "z-ai/glm-5.3:free";
 
 const TRACK_IDS = ["en", "pt"];
 const CEFR_VALUES = new Set(["A1", "A2", "B1", "B2", "C1"]);
 const RATINGS = new Set(["again", "hard", "good", "easy"]);
 const GAP_SOURCES = new Set(["ai", "session"]);
-const EXERCISE_TYPES = new Set(["reading", "order", "cloze"]);
+const EXERCISE_TYPES = new Set(["reading", "order", "cloze", "free"]);
 const HISTORY_MODES = new Set(["session", "writing"]);
 const DANGEROUS_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 
@@ -344,6 +346,21 @@ export function sanitizeCustomExercise(raw, trackId) {
     return { ...base, tokens, audioText };
   }
 
+  if (type === "free") {
+    const prompt = boundedString(raw.prompt, 600);
+    const modelAnswer = boundedString(raw.modelAnswer, 1200);
+    if (!prompt || !modelAnswer) return null;
+    const instruction =
+      boundedString(raw.instruction, 300, "") ||
+      "Rédige ta réponse en quelques phrases dans la langue cible.";
+    const keyPoints = boundedStringArray(raw.keyPoints, 0, 5, 220) || [];
+    const minWords = boundedInt(raw.minWords, 5, 120, trackId === "pt" ? 12 : 20);
+    const audioText = boundedString(raw.audioText, 1200, "");
+    const item = { ...base, instruction, prompt, minWords, keyPoints, modelAnswer };
+    if (audioText) item.audioText = audioText;
+    return item;
+  }
+
   // Type "cloze"
   const sentence = boundedString(raw.sentence, 800);
   const answers = boundedStringArray(raw.answers, 1, 6, 120);
@@ -472,6 +489,9 @@ function sanitizeSettings(raw) {
   if (isPlainObject(raw.api)) {
     base.api.baseUrl = normalizeBaseUrl(raw.api.baseUrl);
     base.api.model = boundedString(raw.api.model, 160, "") || DEFAULT_MODEL;
+    if (base.api.model === LEGACY_DEFAULT_MODEL) {
+      base.api.model = DEFAULT_MODEL;
+    }
     base.api.apiKey = boundedString(raw.api.apiKey, 512, "");
   }
   if (isPlainObject(raw.prefs) && typeof raw.prefs.voiceEnabled === "boolean") {

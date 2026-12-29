@@ -77,7 +77,8 @@ export const GAP_CATEGORIES = [
 export const EXERCISE_INSTRUCTIONS = {
   reading: "Lis le texte et choisis la bonne réponse.",
   order: "Remets les mots dans l’ordre pour former une phrase naturelle.",
-  cloze: "Complète la phrase avec le mot qui convient."
+  cloze: "Complète la phrase avec le mot qui convient.",
+  free: "Rédige ta réponse en quelques phrases dans la langue cible."
 };
 
 /* --------------------------------------------------------------------------

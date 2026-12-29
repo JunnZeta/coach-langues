@@ -28,7 +28,7 @@ Instructions du projet : Coach Langues IA (Anglais & Portugais Brésilien)
 3. Règles de sécurité (Strictes)
 
 • Protection XSS : Ne JAMAIS injecter de texte provenant de l'utilisateur ou d'une réponse API via .innerHTML. Toujours utiliser .textContent ou créer les éléments DOM proprement (document.createElement).
-• Gestion de la clé API : Ne JAMAIS écrire de clé API en dur dans le code ou dans un fichier du dépôt. La clé API (OpenRouter ou compatible OpenAI) est saisie par l'utilisateur dans l'interface et stockée uniquement dans localStorage. Valeurs par défaut des réglages : URL de base `https://openrouter.ai/api/v1`, modèle `z-ai/glm-5.3:free`, clé API vide.
+• Gestion de la clé API : Ne JAMAIS écrire de clé API en dur dans le code ou dans un fichier du dépôt. La clé API (OpenRouter ou compatible OpenAI) est saisie par l'utilisateur dans l'interface et stockée uniquement dans localStorage. Valeurs par défaut des réglages : URL de base `https://openrouter.ai/api/v1`, modèle `openrouter/free`, clé API vide.
 • Gestion des erreurs API : Toujours encadrer les appels fetch dans un try/catch propre, gérer les erreurs HTTP (notamment 429 Rate Limit) avec un message clair en français, et basculer automatiquement sur les exercices hors-ligne de js/data.js si l'API est indisponible.
 
 4. Workflow de développement
