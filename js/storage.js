@@ -24,6 +24,8 @@ export const EXPORT_VERSION = 1;
 
 export const DEFAULT_BASE_URL = "https://openrouter.ai/api/v1";
 export const DEFAULT_MODEL = "openrouter/free";
+export const DEFAULT_FALLBACK_BASE_URL = "https://api.mistral.ai/v1";
+export const DEFAULT_FALLBACK_MODEL = "mistral-small-latest";
 // Ancien modèle par défaut, souvent saturé (HTTP 429) : migré automatiquement.
 const LEGACY_DEFAULT_MODEL = "z-ai/glm-5.3:free";
 
@@ -49,6 +51,11 @@ export const DEFAULT_SETTINGS = Object.freeze({
   api: Object.freeze({
     baseUrl: DEFAULT_BASE_URL,
     model: DEFAULT_MODEL,
+    apiKey: ""
+  }),
+  fallbackApi: Object.freeze({
+    baseUrl: DEFAULT_FALLBACK_BASE_URL,
+    model: DEFAULT_FALLBACK_MODEL,
     apiKey: ""
   }),
   prefs: Object.freeze({
@@ -224,6 +231,11 @@ function createDefaultSettings() {
     api: {
       baseUrl: DEFAULT_BASE_URL,
       model: DEFAULT_MODEL,
+      apiKey: ""
+    },
+    fallbackApi: {
+      baseUrl: DEFAULT_FALLBACK_BASE_URL,
+      model: DEFAULT_FALLBACK_MODEL,
       apiKey: ""
     },
     prefs: {
@@ -461,24 +473,24 @@ export function sanitizeProgress(raw) {
    Assainissement des réglages
    -------------------------------------------------------------------------- */
 
-function normalizeBaseUrl(value) {
+function normalizeBaseUrl(value, fallback = DEFAULT_BASE_URL) {
   const text = boundedString(value, 300);
-  if (!text) return DEFAULT_BASE_URL;
+  if (!text) return fallback;
   try {
     const url = new URL(text);
-    if (url.protocol !== "https:" && url.protocol !== "http:") return DEFAULT_BASE_URL;
+    if (url.protocol !== "https:" && url.protocol !== "http:") return fallback;
     const isLocal =
       url.hostname === "localhost" ||
       url.hostname === "127.0.0.1" ||
       url.hostname === "[::1]";
     // HTTP accepté uniquement pour un serveur local (ex. API compatible locale).
-    if (url.protocol === "http:" && !isLocal) return DEFAULT_BASE_URL;
+    if (url.protocol === "http:" && !isLocal) return fallback;
     url.hash = "";
     url.search = "";
     const normalized = url.toString().replace(/\/+$/, "");
-    return normalized.slice(0, 300) || DEFAULT_BASE_URL;
+    return normalized.slice(0, 300) || fallback;
   } catch {
-    return DEFAULT_BASE_URL;
+    return fallback;
   }
 }
 
@@ -487,12 +499,21 @@ function sanitizeSettings(raw) {
   if (!isPlainObject(raw)) return base;
 
   if (isPlainObject(raw.api)) {
-    base.api.baseUrl = normalizeBaseUrl(raw.api.baseUrl);
+    base.api.baseUrl = normalizeBaseUrl(raw.api.baseUrl, DEFAULT_BASE_URL);
     base.api.model = boundedString(raw.api.model, 160, "") || DEFAULT_MODEL;
     if (base.api.model === LEGACY_DEFAULT_MODEL) {
       base.api.model = DEFAULT_MODEL;
     }
     base.api.apiKey = boundedString(raw.api.apiKey, 512, "");
+  }
+  if (isPlainObject(raw.fallbackApi)) {
+    base.fallbackApi.baseUrl = normalizeBaseUrl(
+      raw.fallbackApi.baseUrl,
+      DEFAULT_FALLBACK_BASE_URL
+    );
+    base.fallbackApi.model =
+      boundedString(raw.fallbackApi.model, 160, "") || DEFAULT_FALLBACK_MODEL;
+    base.fallbackApi.apiKey = boundedString(raw.fallbackApi.apiKey, 512, "");
   }
   if (isPlainObject(raw.prefs) && typeof raw.prefs.voiceEnabled === "boolean") {
     base.prefs.voiceEnabled = raw.prefs.voiceEnabled;
@@ -542,6 +563,7 @@ export function saveSettings(patch = {}) {
   const current = getSettings();
   const merged = {
     api: { ...current.api },
+    fallbackApi: { ...current.fallbackApi },
     prefs: { ...current.prefs }
   };
 
@@ -549,6 +571,15 @@ export function saveSettings(patch = {}) {
     if ("baseUrl" in patch.api) merged.api.baseUrl = patch.api.baseUrl;
     if ("model" in patch.api) merged.api.model = patch.api.model;
     if ("apiKey" in patch.api) merged.api.apiKey = patch.api.apiKey;
+  }
+  if (isPlainObject(patch.fallbackApi)) {
+    if ("baseUrl" in patch.fallbackApi) {
+      merged.fallbackApi.baseUrl = patch.fallbackApi.baseUrl;
+    }
+    if ("model" in patch.fallbackApi) merged.fallbackApi.model = patch.fallbackApi.model;
+    if ("apiKey" in patch.fallbackApi) {
+      merged.fallbackApi.apiKey = patch.fallbackApi.apiKey;
+    }
   }
   if (isPlainObject(patch.prefs) && "voiceEnabled" in patch.prefs) {
     merged.prefs.voiceEnabled = patch.prefs.voiceEnabled === true;

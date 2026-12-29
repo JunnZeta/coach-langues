@@ -26,7 +26,9 @@ import {
   sanitizeCustomExercise,
   isStorageAvailable,
   DEFAULT_BASE_URL,
-  DEFAULT_MODEL
+  DEFAULT_MODEL,
+  DEFAULT_FALLBACK_BASE_URL,
+  DEFAULT_FALLBACK_MODEL
 } from "./storage.js";
 import {
   RATING_OPTIONS,
@@ -49,6 +51,7 @@ import {
 } from "./session.js";
 import {
   isApiConfigured,
+  isFallbackApiConfigured,
   correctWriting,
   generateExercises,
   evaluateAnswer
@@ -595,9 +598,28 @@ function stopSession() {
   appState.session = null;
 }
 
+/** Met le chronomètre de session en pause pendant une attente IA (compteur réentrant). */
+function pauseSessionTimer(session) {
+  if (!session || appState.session !== session || session.finished) return;
+  session.aiPendingCount = Math.max(0, Number(session.aiPendingCount) || 0) + 1;
+  session.timerPaused = true;
+  clearSessionTimer();
+}
+
+/** Relance le chronomètre dès que toutes les attentes IA de la session sont terminées. */
+function resumeSessionTimer(session) {
+  if (!session || appState.session !== session) return;
+  session.aiPendingCount = Math.max(0, (Number(session.aiPendingCount) || 0) - 1);
+  if (session.aiPendingCount > 0) return;
+  session.timerPaused = false;
+  if (session.finished || appState.view !== "session") return;
+  ensureSessionTimer();
+  updateSessionTimerDom();
+}
+
 function ensureSessionTimer() {
   const session = appState.session;
-  if (!session || session.finished || session.timerId) return;
+  if (!session || session.finished || session.timerId || session.timerPaused) return;
   session.timerId = window.setInterval(() => {
     const current = appState.session;
     if (!current || current.finished) {
@@ -1569,7 +1591,9 @@ function startSessionState(trackId, queue, message = null) {
     endReason: "",
     message: message || null,
     current: createCurrentExercise(queue[0]),
-    timerId: null
+    timerId: null,
+    timerPaused: false,
+    aiPendingCount: 0
   };
 }
 
@@ -2137,6 +2161,7 @@ function finalizeSessionExercise(session, item, current, options = {}) {
 async function runSessionClozeEvaluation(session, item, current) {
   current.evaluating = true;
   current.aiFeedback = null;
+  pauseSessionTimer(session);
   refreshView();
 
   let response;
@@ -2157,6 +2182,8 @@ async function runSessionClozeEvaluation(session, item, current) {
       message:
         "Le coach IA est injoignable. Évaluation locale appliquée pour cet exercice."
     };
+  } finally {
+    resumeSessionTimer(session);
   }
 
   if (
@@ -2200,6 +2227,7 @@ async function runSessionClozeEvaluation(session, item, current) {
 async function runSessionFreeEvaluation(session, item, current) {
   current.evaluating = true;
   current.aiFeedback = null;
+  pauseSessionTimer(session);
   refreshView();
 
   let response;
@@ -2218,6 +2246,8 @@ async function runSessionFreeEvaluation(session, item, current) {
       message:
         "Le coach IA est injoignable. Corrigé indicatif appliqué pour cet exercice."
     };
+  } finally {
+    resumeSessionTimer(session);
   }
 
   if (
@@ -3658,6 +3688,160 @@ function buildSettingsView() {
     )
   );
 
+  const fallbackApi = settings.fallbackApi;
+  const fallbackReady = isFallbackApiConfigured(settings);
+
+  const fallbackKeyInput = h("input", {
+    id: "settings-fallback-api-key",
+    class: "input",
+    type: "password",
+    value: fallbackApi.apiKey,
+    placeholder: "Saisis la clé API secondaire (optionnel)",
+    autocomplete: "off",
+    spellcheck: "false",
+    "aria-describedby": "settings-fallback-api-key-hint"
+  });
+
+  const toggleFallbackKeyButton = h(
+    "button",
+    {
+      type: "button",
+      class: "btn btn--secondary",
+      onClick: () => {
+        const input = document.getElementById("settings-fallback-api-key");
+        if (!input) return;
+        const show = input.type === "password";
+        input.type = show ? "text" : "password";
+        toggleFallbackKeyButton.textContent = show ? "Masquer" : "Afficher";
+      }
+    },
+    "Afficher"
+  );
+
+  const fallbackForm = h(
+    "form",
+    {
+      class: "card stack",
+      novalidate: true,
+      onSubmit: (event) => {
+        event.preventDefault();
+        handleSaveFallbackSettings();
+      }
+    },
+    h(
+      "div",
+      { class: "card__header" },
+      h(
+        "div",
+        { class: "view__header" },
+        h("p", { class: "eyebrow" }, "Secours automatique"),
+        h(
+          "h2",
+          { class: "card__title" },
+          "API de secours automatique (Failover — ex. Mistral)"
+        ),
+        h(
+          "p",
+          { class: "card__subtitle" },
+          "Relance automatiquement la requête sur cette API si l’API principale échoue (429, timeout, réseau ou erreur serveur). Sans clé secondaire, le mode hors-ligne prend le relais comme avant."
+        )
+      ),
+      fallbackReady
+        ? badge("Secours prêt", "badge--success")
+        : badge("Secours non configuré", "badge--info")
+    ),
+    h(
+      "div",
+      { class: "form-grid" },
+      h(
+        "div",
+        { class: "field" },
+        h(
+          "label",
+          { class: "field__label", htmlFor: "settings-fallback-base-url" },
+          "URL de base de l’API de secours"
+        ),
+        h("input", {
+          id: "settings-fallback-base-url",
+          class: "input",
+          type: "url",
+          value: fallbackApi.baseUrl,
+          placeholder: DEFAULT_FALLBACK_BASE_URL,
+          autocomplete: "off",
+          spellcheck: "false",
+          "aria-describedby": "settings-fallback-base-url-hint"
+        }),
+        h(
+          "p",
+          { class: "field__hint", id: "settings-fallback-base-url-hint" },
+          "Exemple : Mistral, Groq ou tout service compatible OpenAI. HTTP n’est accepté qu’en local."
+        )
+      ),
+      h(
+        "div",
+        { class: "field" },
+        h(
+          "label",
+          { class: "field__label", htmlFor: "settings-fallback-model" },
+          "Modèle de secours"
+        ),
+        h("input", {
+          id: "settings-fallback-model",
+          class: "input",
+          type: "text",
+          value: fallbackApi.model,
+          placeholder: DEFAULT_FALLBACK_MODEL,
+          autocomplete: "off",
+          spellcheck: "false",
+          "aria-describedby": "settings-fallback-model-hint"
+        }),
+        h(
+          "p",
+          { class: "field__hint", id: "settings-fallback-model-hint" },
+          `Valeur par défaut : ${DEFAULT_FALLBACK_MODEL}.`
+        )
+      )
+    ),
+    h(
+      "div",
+      { class: "field" },
+      h(
+        "label",
+        { class: "field__label", htmlFor: "settings-fallback-api-key" },
+        "Clé API secondaire"
+      ),
+      h("div", { class: "input-group" }, fallbackKeyInput, toggleFallbackKeyButton),
+      h(
+        "p",
+        { class: "field__hint", id: "settings-fallback-api-key-hint" },
+        "Stockée uniquement dans le localStorage de ce navigateur. Elle n’est jamais incluse dans l’export de progression ni écrite dans le code."
+      )
+    ),
+    h(
+      "div",
+      { class: "form-actions" },
+      h(
+        "button",
+        { type: "submit", class: "btn btn--primary" },
+        "Enregistrer l’API de secours"
+      ),
+      h(
+        "button",
+        {
+          type: "button",
+          class: "btn btn--secondary",
+          onClick: handleResetFallbackApiSettings
+        },
+        "Réinitialiser le secours"
+      )
+    ),
+    h(
+      "p",
+      { class: "small muted" },
+      "Les clés API principale et secondaire restent strictement dans ce navigateur et ne sont jamais exportées avec ta progression."
+    )
+  );
+
   const backupCard = h(
     "section",
     { class: "card stack" },
@@ -3764,6 +3948,7 @@ function buildSettingsView() {
         )
       : null,
     apiForm,
+    fallbackForm,
     backupCard,
     dangerCard
   );
@@ -3824,6 +4009,63 @@ async function handleResetApiSettings() {
   });
   refreshView();
   showToast("Réglages API réinitialisés.", "success");
+}
+
+function handleSaveFallbackSettings() {
+  const baseUrlInput = document.getElementById("settings-fallback-base-url");
+  const modelInput = document.getElementById("settings-fallback-model");
+  const keyInput = document.getElementById("settings-fallback-api-key");
+
+  const rawBaseUrl = baseUrlInput
+    ? baseUrlInput.value.trim()
+    : appState.settings.fallbackApi.baseUrl;
+  const rawModel = modelInput
+    ? modelInput.value.trim()
+    : appState.settings.fallbackApi.model;
+  const rawKey = keyInput
+    ? keyInput.value.trim()
+    : appState.settings.fallbackApi.apiKey;
+
+  const normalized = persistSettings({
+    fallbackApi: { baseUrl: rawBaseUrl, model: rawModel, apiKey: rawKey }
+  });
+  refreshView();
+
+  const cleanedRaw = rawBaseUrl.replace(/\/+$/, "");
+  if (rawBaseUrl && normalized.fallbackApi.baseUrl !== cleanedRaw) {
+    showToast(
+      "URL de l’API de secours invalide : la valeur par défaut a été restaurée. Réglages enregistrés.",
+      "error"
+    );
+  } else if (!normalized.fallbackApi.apiKey) {
+    showToast(
+      "API de secours enregistrée (clé vide : bascule automatique désactivée).",
+      "success"
+    );
+  } else {
+    showToast("API de secours enregistrée.", "success");
+  }
+}
+
+async function handleResetFallbackApiSettings() {
+  const confirmed = await confirmDialog({
+    title: "Réinitialiser l’API de secours ?",
+    message:
+      "L’URL, le modèle et la clé de l’API secondaire seront remis à leurs valeurs par défaut. La clé secondaire sera effacée de ce navigateur.",
+    confirmLabel: "Réinitialiser",
+    cancelLabel: "Annuler",
+    danger: true
+  });
+  if (!confirmed) return;
+  persistSettings({
+    fallbackApi: {
+      baseUrl: DEFAULT_FALLBACK_BASE_URL,
+      model: DEFAULT_FALLBACK_MODEL,
+      apiKey: ""
+    }
+  });
+  refreshView();
+  showToast("Réglages de l’API de secours réinitialisés.", "success");
 }
 
 function handleExportProgress() {

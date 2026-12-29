@@ -22,7 +22,7 @@ import {
 // activer une réflexion interne longue avant de produire le JSON) et délai rapide
 // pour les corrections.
 export const REQUEST_TIMEOUT_MS = 90000;
-export const QUICK_REQUEST_TIMEOUT_MS = 35000;
+export const QUICK_REQUEST_TIMEOUT_MS = 60000;
 
 const VALID_TYPES = new Set(["reading", "order", "cloze", "free"]);
 const TYPE_PROMPT_LABELS = {
@@ -93,11 +93,19 @@ function buildEndpoint(baseUrl) {
   }
 }
 
-/** Vrai si une clé API et une URL valides sont présentes dans les réglages. */
-export function isApiConfigured(settings) {
-  const api = settings?.api;
+function isProviderConfigured(api) {
   if (!api || typeof api.apiKey !== "string" || !api.apiKey.trim()) return false;
   return buildEndpoint(api.baseUrl) !== null;
+}
+
+/** Vrai si une clé API principale et une URL valides sont présentes dans les réglages. */
+export function isApiConfigured(settings) {
+  return isProviderConfigured(settings?.api);
+}
+
+/** Vrai si l'API de secours (failover) est configurée avec une clé et une URL valides. */
+export function isFallbackApiConfigured(settings) {
+  return isProviderConfigured(settings?.fallbackApi);
 }
 
 function contentToText(content) {
@@ -216,11 +224,13 @@ function mapHttpStatus(status) {
 }
 
 /**
- * Envoie une requête chat/completions et retourne le texte du message assistant.
- * Retourne { ok: true, content } ou { ok: false, code, message }.
+ * Envoie une requête chat/completions à un fournisseur donné et retourne le texte
+ * du message assistant. Retourne { ok: true, content } ou { ok: false, code, message }.
  */
-async function callChat(settings, { system, user, timeoutMs = REQUEST_TIMEOUT_MS }) {
-  const api = settings?.api;
+async function callChatWithProvider(
+  api,
+  { system, user, timeoutMs = REQUEST_TIMEOUT_MS, defaultModel = "openrouter/free" } = {}
+) {
   const apiKey = typeof api?.apiKey === "string" ? api.apiKey.trim() : "";
   if (!apiKey) return fail("NO_KEY");
 
@@ -230,7 +240,7 @@ async function callChat(settings, { system, user, timeoutMs = REQUEST_TIMEOUT_MS
   const model =
     typeof api?.model === "string" && api.model.trim()
       ? api.model.trim()
-      : "openrouter/free";
+      : defaultModel;
 
   if (typeof globalThis.fetch !== "function") return fail("NETWORK");
 
@@ -241,7 +251,9 @@ async function callChat(settings, { system, user, timeoutMs = REQUEST_TIMEOUT_MS
     "Content-Type": "application/json",
     Authorization: `Bearer ${apiKey}`
   };
-  if (typeof window !== "undefined") {
+  // En-têtes spécifiques OpenRouter uniquement : certains fournisseurs
+  // (ex. Mistral) refusent les champs personnalisés en CORS preflight.
+  if (typeof window !== "undefined" && endpoint.toLowerCase().includes("openrouter.ai")) {
     headers["X-Title"] = "Coach Langues IA";
     const origin =
       window.location && typeof window.location.origin === "string"
@@ -257,7 +269,7 @@ async function callChat(settings, { system, user, timeoutMs = REQUEST_TIMEOUT_MS
       { role: "system", content: system },
       { role: "user", content: user }
     ],
-    max_tokens: 1400
+    max_tokens: 4096
   };
   const sendChatRequest = (payload) =>
     globalThis.fetch(endpoint, {
@@ -338,6 +350,65 @@ async function callChat(settings, { system, user, timeoutMs = REQUEST_TIMEOUT_MS
   } finally {
     clearTimeout(timeout);
   }
+}
+
+/** Appel sur l'API principale uniquement. */
+async function callChat(settings, options) {
+  return callChatWithProvider(settings?.api, {
+    ...options,
+    defaultModel: "openrouter/free"
+  });
+}
+
+// Erreurs pour lesquelles une bascule automatique vers l'API secondaire est utile.
+// BAD_JSON couvre aussi une réponse vide/tronquée ou un JSON mal structuré.
+const FAILOVER_ERROR_CODES = new Set([
+  "RATE_LIMIT",
+  "TIMEOUT",
+  "NETWORK",
+  "SERVER",
+  "BAD_JSON"
+]);
+
+/** Construit des réglages temporaires dont l'API principale est l'API de secours. */
+function buildFallbackSettings(settings) {
+  const fallbackApi = settings?.fallbackApi || {};
+  const fallbackModel =
+    typeof fallbackApi.model === "string" && fallbackApi.model.trim()
+      ? fallbackApi.model.trim()
+      : "mistral-small-latest";
+  return {
+    ...settings,
+    api: {
+      ...fallbackApi,
+      model: fallbackModel
+    }
+  };
+}
+
+/**
+ * Exécute une opération IA avec bascule automatique : si l'API principale échoue
+ * avec une erreur temporaire (429, timeout, réseau, serveur) ou une réponse JSON
+ * vide/mal structurée, et qu'une API secondaire est configurée, toute l'opération
+ * est relancée sur l'API de secours avant tout repli local.
+ */
+async function executeWithFailover(settings, operation) {
+  const primary = await operation(settings);
+  if (primary.ok || !FAILOVER_ERROR_CODES.has(primary.code)) return primary;
+  if (!isFallbackApiConfigured(settings)) return primary;
+
+  if (typeof console !== "undefined" && console && typeof console.warn === "function") {
+    console.warn(
+      `[Coach IA] API principale indisponible (${primary.code}) : bascule vers l’API de secours.`
+    );
+  }
+
+  const fallback = await operation(buildFallbackSettings(settings));
+  return {
+    ...fallback,
+    failedOver: true,
+    primaryCode: primary.code
+  };
 }
 
 /* --------------------------------------------------------------------------
@@ -695,7 +766,7 @@ function validateCorrection(raw, trackId) {
  * Retourne { ok: true, data: { senseValid, corrected, explanationFr, gap } }
  * ou { ok: false, code, message }.
  */
-export async function correctWriting({
+async function correctWritingWithSettings({
   settings,
   track,
   level,
@@ -787,7 +858,7 @@ function validateAnswerEvaluation(raw, trackId) {
  * Retourne { ok: true, data: { accepted, corrected, explanationFr } }
  * ou { ok: false, code, message }.
  */
-export async function evaluateAnswer({
+async function evaluateAnswerWithSettings({
   settings,
   track,
   level,
@@ -1371,7 +1442,7 @@ function validateGeneratedExercise(raw, context) {
  * tolérance de 2 exercices manquants au maximum en mode exactCount)
  * ou { ok: false, code, message }.
  */
-export async function generateExercises({
+async function generateExercisesWithSettings({
   settings,
   track,
   level,
@@ -1657,4 +1728,26 @@ export async function generateExercises({
   }
 
   return { ok: true, exercises, skipped: invalidCount + languageErrors };
+}
+
+/* --------------------------------------------------------------------------
+   Points d'entrée publics avec bascule automatique (failover)
+   -------------------------------------------------------------------------- */
+
+export async function correctWriting(args = {}) {
+  return executeWithFailover(args.settings, (settings) =>
+    correctWritingWithSettings({ ...args, settings })
+  );
+}
+
+export async function evaluateAnswer(args = {}) {
+  return executeWithFailover(args.settings, (settings) =>
+    evaluateAnswerWithSettings({ ...args, settings })
+  );
+}
+
+export async function generateExercises(args = {}) {
+  return executeWithFailover(args.settings, (settings) =>
+    generateExercisesWithSettings({ ...args, settings })
+  );
 }
