@@ -836,3 +836,53 @@ export function pickWritingPrompts(trackId, trackProgress, count = 2, options = 
   const rotated = [...sorted.slice(offset), ...sorted.slice(0, offset)];
   return rotated.slice(0, limit);
 }
+
+/**
+ * Construit une file de rÃ©vision Ã  partir des erreurs enregistrÃ©es pour un parcours.
+ * Priorise les erreurs non rÃ©visÃ©es, les plus rÃ©centes d'abord.
+ * Retourne un tableau d'objets { item, error } compatibles avec la file de session.
+ */
+export function buildErrorReviewQueue(trackId, trackProgress, options = {}) {
+  const { now = Date.now(), limit = 5 } = options;
+  const errors = Array.isArray(trackProgress?.errors) ? [...trackProgress.errors] : [];
+  if (errors.length === 0) return [];
+
+  const bank = getBank(trackId);
+  const byId = new Map();
+  for (const item of bank) {
+    if (item && item.id) byId.set(item.id, item);
+  }
+
+  // Aussi inclure les exercices personnalisÃ©s
+  const custom = Array.isArray(trackProgress.customExercises) ? trackProgress.customExercises : [];
+  for (const item of custom) {
+    if (item && item.id) byId.set(item.id, item);
+  }
+
+  const reviewed = new Set();
+  const queue = [];
+
+  // D'abord les erreurs non rÃ©visÃ©es (plus rÃ©centes d'abord)
+  for (const error of errors) {
+    if (queue.length >= limit) break;
+    if (error.reviewed) continue;
+    const item = byId.get(error.itemId);
+    if (!item) continue;
+    reviewed.add(error.itemId);
+    queue.push({ item, error });
+  }
+
+  // ComplÃ¨ter avec des erreurs dÃ©jÃ  rÃ©visÃ©es si besoin
+  if (queue.length < limit) {
+    for (const error of errors) {
+      if (queue.length >= limit) break;
+      if (!error.itemId || reviewed.has(error.itemId)) continue;
+      const item = byId.get(error.itemId);
+      if (!item) continue;
+      reviewed.add(error.itemId);
+      queue.push({ item, error });
+    }
+  }
+
+  return queue;
+}

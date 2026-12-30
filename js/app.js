@@ -16,6 +16,9 @@ import {
 } from "./data.js";
 import {
   loadProgress,
+  addError,
+  getRecentErrors,
+  clearErrors,
   saveProgress,
   getSettings,
   saveSettings,
@@ -32,6 +35,7 @@ import {
 } from "./storage.js";
 import {
   RATING_OPTIONS,
+  buildErrorReviewQueue,
   scoreOnboarding,
   isItemCorrect,
   isOnboardingAnswerCorrect,
@@ -61,13 +65,14 @@ import {
    État global de l'application (runtime)
    -------------------------------------------------------------------------- */
 
-const VIEWS = ["accueil", "onboarding", "session", "ecriture", "progres", "reglages"];
+const VIEWS = ["accueil", "onboarding", "session", "ecriture", "progres", "reglages", "erreurs"];
 const VIEW_TITLES = {
   accueil: "Accueil",
   onboarding: "Diagnostic",
   session: "Session express",
   ecriture: "Défis d’écriture",
   progres: "Ma progression",
+  erreurs: "Mes erreurs",
   reglages: "Réglages"
 };
 
@@ -454,7 +459,8 @@ function renderNav(activeView) {
     { id: "session", label: "Session" },
     { id: "ecriture", label: "Écriture" },
     { id: "progres", label: "Progrès" },
-    { id: "reglages", label: "Réglages" }
+    { id: "reglages", label: "Réglages" },
+    { id: "erreurs", label: "Erreurs" }
   ];
   nav.replaceChildren(
     ...links.map((link) =>
@@ -499,6 +505,8 @@ function buildView(view) {
       return buildWritingView();
     case "progres":
       return buildProgressView();
+        case "erreurs":
+      return buildErrorsView();
     case "reglages":
       return buildSettingsView();
     case "accueil":
@@ -2139,6 +2147,21 @@ function finalizeSessionExercise(session, item, current, options = {}) {
 
   if (!current.correct) {
     const trackProgress = getTrackProgress(session.trackId);
+    const expected = exerciseCorrectAnswer(item);
+    const userAnswer = current.answer != null ? String(current.answer) : "";
+    const correction = current.aiFeedback?.corrected || current.aiFeedback?.explanationFr || "";
+    addError(session.trackId, {
+      label: item.theme || TYPE_LABELS[item.type] || "Exercice",
+      type: item.type,
+      userAnswer,
+      correctAnswer: expected,
+      correction,
+      theme: item.theme || "",
+      gapCategory: item.gapCategory || "autre",
+      itemId: item.id,
+      occurredAt: Date.now(),
+      source: current.aiFeedback?.source === "ai" ? "ai" : "session"
+    });
     if (gap && typeof gap.label === "string" && gap.label.trim()) {
       addGap(trackProgress, {
         category: gap.category || item.gapCategory || "autre",
@@ -2497,6 +2520,15 @@ function buildSessionSummary(trackId, session) {
           }
         },
         "Nouvelle session"
+      ),
+      h(
+        "button",
+        {
+          type: "button",
+          class: "btn btn--secondary",
+          onClick: () => go("erreurs")
+        },
+        "RÃ©viser mes erreurs"
       ),
       h(
         "button",
