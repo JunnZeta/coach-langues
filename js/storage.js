@@ -38,7 +38,7 @@ export const KNOWN_PROVIDERS = Object.freeze({
   groq: {
     name: "Groq",
     baseUrl: "https://api.groq.com/openai/v1",
-    model: "llama-3.3-70b-versatile",
+    model: "openai/gpt-oss-120b",
     url: "https://groq.com"
   },
   mistral: {
