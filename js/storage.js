@@ -71,7 +71,7 @@ const DATE_KEY_RE = /^\d{4}-\d{2}-\d{2}$/;
 const SLUG_RE = /^[a-z0-9-]{1,40}$/;
 const ID_RE = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,79}$/;
 
-/** Valeurs par dÃ©faut des rÃ©glages (la clÃ© API reste toujours vide). */
+/** Valeurs par défaut des réglages (la clé API reste toujours vide). */
 export const DEFAULT_SETTINGS = Object.freeze({
   api: Object.freeze({
     baseUrl: DEFAULT_BASE_URL,
@@ -84,7 +84,9 @@ export const DEFAULT_SETTINGS = Object.freeze({
     apiKey: ""
   }),
   prefs: Object.freeze({
-    voiceEnabled: true
+    voiceEnabled: true,
+    ttsRate: 1.0, // 0.75, 1.0, 1.25
+    sessionThemes: [] // tableau d'IDs de thèmes sélectionnés (ex: ["daily", "travel", "work"])
   })
 });
 

@@ -17,8 +17,10 @@ import {
   getOnboarding,
   getBank,
   getWritingPrompts,
-  getCefrIndex
+  getCefrIndex,
+  findPtPtMarkers
 } from "./data.js";
+import { isApiConfigured } from "./api.js";
 
 /* --------------------------------------------------------------------------
    Constantes SRS et libellés d'interface
@@ -98,6 +100,22 @@ export function isOrderCorrect(item, orderedTokens) {
   if (!Array.isArray(orderedTokens) || !Array.isArray(item.tokens)) return false;
   if (orderedTokens.length !== item.tokens.length) return false;
   return item.tokens.every((token, index) => orderedTokens[index] === token);
+}
+
+/** Retourne la réponse attendue pour affichage (pour reading/order/cloze). */
+export function exerciseCorrectAnswer(item) {
+  if (!item) return "";
+  if (item.type === "reading") {
+    const options = Array.isArray(item.options) ? item.options : [];
+    return options[item.correctIndex] || "";
+  }
+  if (item.type === "order") {
+    return Array.isArray(item.tokens) ? item.tokens.join(" ") : "";
+  }
+  if (item.type === "cloze") {
+    return Array.isArray(item.answers) ? item.answers[0] : "";
+  }
+  return "";
 }
 
 /** Évalue n'importe quel exercice local (banque ou exercice IA validé). */
@@ -616,10 +634,15 @@ function candidatesByType(pool, type, context) {
  * 1. points de blocage (failCount > 3) et exercices SRS échus ;
  * 2. exercices liés aux lacunes de l'utilisateur ;
  * 3. nouveautés calibrées au niveau courant et i+1, en alternant les types.
+ * Optionnel : filtrer par thèmes sélectionnés (tableau d'IDs de thèmes).
  */
 export function buildSessionQueue(trackId, trackProgress, options = {}) {
-  const { now = Date.now(), size = 10 } = options;
-  const pool = getAllItems(trackId, trackProgress);
+  const { now = Date.now(), size = 10, themes = null } = options;
+  let pool = getAllItems(trackId, trackProgress);
+  if (themes && Array.isArray(themes) && themes.length > 0) {
+    const themeSet = new Set(themes);
+    pool = pool.filter((item) => themeSet.has(item.theme));
+  }
   if (pool.length === 0) return [];
 
   const requested = Number.isFinite(size) ? Math.trunc(size) : 10;
@@ -835,6 +858,191 @@ export function pickWritingPrompts(trackId, trackProgress, count = 2, options = 
   const offset = Math.abs(Math.trunc(Number(options.offset) || 0)) % sorted.length;
   const rotated = [...sorted.slice(offset), ...sorted.slice(0, offset)];
   return rotated.slice(0, limit);
+}
+
+/* --------------------------------------------------------------------------
+   Statistiques détaillées de session et exercices ciblés
+   -------------------------------------------------------------------------- */
+
+export const SESSION_THEMES = Object.freeze({
+  en: [
+    { id: "daily", label: "Vie quotidienne", description: "Routines, achats, transports, météo" },
+    { id: "travel", label: "Voyage", description: "Réservations, directions, hébergement, activités" },
+    { id: "work", label: "Travail & Tech", description: "Réunions, emails, cybersécurité, outils, IA" },
+    { id: "conversation", label: "Conversations naturelles", description: "Discussions informelles, opinions, anecdotes, humour" },
+    { id: "culture", label: "Culture", description: "Littérature, cinéma, musique, actualité, société" }
+  ],
+  pt: [
+    { id: "daily", label: "Vie quotidienne", description: "Routines, courses, famille, maison" },
+    { id: "travel", label: "Voyage", description: "Transports, hébergement, tourisme, restaurant" },
+    { id: "work", label: "Travail & Tech", description: "Bureau, réunions, outils numériques, emails" },
+    { id: "conversation", label: "Conversations naturelles", description: "Bavardage, opinions, projets, anecdotes" },
+    { id: "culture", label: "Culture", description: "Musique brésilienne, fêtes, littérature, société" }
+  ]
+});
+
+export function getSessionThemes(trackId) {
+  return SESSION_THEMES[trackId] || SESSION_THEMES.en;
+}
+
+/** Calcule les stats détaillées par catégorie d'exercices terminés dans la session. */
+export function computeSessionStats(session) {
+  const stats = {
+    total: session.doneCount || 0,
+    correct: session.correctCount || 0,
+    byType: {},
+    byCategory: {},
+    byTheme: {},
+    avgTimePerQuestion: 0,
+    errors: []
+  };
+
+  if (!session.items || session.items.length === 0) return stats;
+
+  let totalTime = 0;
+  let answeredCount = 0;
+
+  for (const itemState of session.items) {
+    if (!itemState.submitted) continue;
+    const item = itemState.item;
+    if (!item) continue;
+
+    answeredCount += 1;
+    const itemTime = itemState.timeSpentSec || 0;
+    totalTime += itemTime;
+
+    // Par type
+    const type = item.type || "unknown";
+    if (!stats.byType[type]) stats.byType[type] = { total: 0, correct: 0 };
+    stats.byType[type].total += 1;
+    if (itemState.correct) stats.byType[type].correct += 1;
+
+    // Par catégorie de lacune
+    const category = item.gapCategory || "autre";
+    if (!stats.byCategory[category]) stats.byCategory[category] = { total: 0, correct: 0 };
+    stats.byCategory[category].total += 1;
+    if (itemState.correct) stats.byCategory[category].correct += 1;
+
+    // Par thème
+    const theme = item.theme || "sans thème";
+    if (!stats.byTheme[theme]) stats.byTheme[theme] = { total: 0, correct: 0 };
+    stats.byTheme[theme].total += 1;
+    if (itemState.correct) stats.byTheme[theme].correct += 1;
+
+    // Erreurs détaillées
+    if (!itemState.correct) {
+      stats.errors.push({
+        itemId: item.id,
+        type,
+        theme,
+        gapCategory: category,
+        userAnswer: itemState.answer != null ? String(itemState.answer) : "",
+        correctAnswer: exerciseCorrectAnswer ? exerciseCorrectAnswer(item) : (item.answers?.[0] || item.correctIndex),
+        explanation: item.explanation || "",
+        aiFeedback: itemState.aiFeedback || null,
+        timeSpentSec: itemTime
+      });
+    }
+  }
+
+  stats.avgTimePerQuestion = answeredCount > 0 ? Math.round(totalTime / answeredCount) : 0;
+  return stats;
+}
+
+/** Construit un résumé structuré pour le diagnostic IA. */
+export function buildSessionSummaryForDiagnostic(trackId, session, stats) {
+  const track = getTrack(trackId) || TRACKS.en;
+  const onboarding = session.trackProgress?.onboarding;
+
+  return {
+    track: trackId,
+    trackLabel: track.label,
+    level: onboarding?.reading?.cefr || track.startCefr,
+    durationSec: session.elapsedSec || 0,
+    totalExercises: stats.total,
+    correctExercises: stats.correct,
+    accuracy: stats.total > 0 ? Math.round((stats.correct / stats.total) * 100) : 0,
+    avgTimePerQuestion: stats.avgTimePerQuestion,
+    byType: Object.fromEntries(
+      Object.entries(stats.byType).map(([type, data]) => [type, { total: data.total, correct: data.correct, accuracy: data.total > 0 ? Math.round((data.correct / data.total) * 100) : 0 }])
+    ),
+    byCategory: Object.fromEntries(
+      Object.entries(stats.byCategory).map(([cat, data]) => [cat, { total: data.total, correct: data.correct, accuracy: data.total > 0 ? Math.round((data.correct / data.total) * 100) : 0 }])
+    ),
+    byTheme: Object.fromEntries(
+      Object.entries(stats.byTheme).map(([theme, data]) => [theme, { total: data.total, correct: data.correct, accuracy: data.total > 0 ? Math.round((data.correct / data.total) * 100) : 0 }])
+    ),
+    errors: stats.errors.map((e) => ({
+      type: e.type,
+      theme: e.theme,
+      gapCategory: e.gapCategory,
+      userAnswer: e.userAnswer,
+      correctAnswer: e.correctAnswer,
+      explanation: e.explanation,
+      aiFeedback: e.aiFeedback ? { corrected: e.aiFeedback.corrected, explanationFr: e.aiFeedback.explanationFr } : null
+    }))
+  };
+}
+
+/**
+ * Construit une file de mini-session ciblée (4-6 exercices) sur un point faible donné.
+ * Utilise la génération IA si disponible, sinon repli local via buildGapExercises.
+ */
+export async function buildTargetedMiniSession(trackId, trackProgress, weakPoint, options = {}) {
+  const { count = 5, settings = null, level = null } = options;
+  const targetCount = Math.min(6, Math.max(4, Math.trunc(Number(count) || 5)));
+
+  // Si on a les réglages API, tenter génération IA ciblée
+  if (settings && isApiConfigured(settings)) {
+    const { generateExercises } = await import("./api.js");
+    const cefrLevel = level || trackProgress?.onboarding?.reading?.cefr || getTrack(trackId)?.startCefr || "A1";
+    const profile = buildLearnerProfile(trackId, trackProgress);
+    // On force le type d'exercice selon la catégorie de la lacune
+    const typeMap = {
+      grammaire: "cloze",
+      conjugaison: "cloze",
+      vocabulaire: "reading",
+      prepositions: "cloze",
+      syntaxe: "order",
+      orthographe: "cloze",
+      comprehension: "reading",
+      expression: "free",
+      "faux-amis": "reading",
+      autre: "cloze"
+    };
+    const preferredType = typeMap[weakPoint.category] || "cloze";
+
+    try {
+      const result = await generateExercises({
+        settings,
+        track: trackId,
+        level: cefrLevel,
+        gaps: [{ category: weakPoint.category, label: weakPoint.label, count: 1 }],
+        count: targetCount,
+        profile,
+        requiredTypes: [preferredType],
+        exactCount: false
+      });
+      if (result.ok && result.exercises && result.exercises.length >= 4) {
+        return { ok: true, exercises: result.exercises.slice(0, targetCount), source: "ai" };
+      }
+    } catch (err) {
+      // Ignore, fallback local
+    }
+  }
+
+  // Repli local : sélection dans la banque via buildGapExercises + filtre par catégorie
+  const pool = getAllItems(trackId, trackProgress).filter(
+    (item) => item.gapCategory === weakPoint.category
+  );
+  if (pool.length >= targetCount) {
+    const selected = pool.slice(0, targetCount);
+    return { ok: true, exercises: selected, source: "local" };
+  }
+
+  // Sinon, exercices de lacunes généraux
+  const gapExercises = buildGapExercises(trackId, trackProgress, { count: targetCount });
+  return { ok: true, exercises: gapExercises, source: "local" };
 }
 
 /**

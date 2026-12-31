@@ -52,14 +52,20 @@ import {
   findItem,
   countMasteredItems,
   toDateKey,
-  buildLearnerProfile
+  buildLearnerProfile,
+  getSessionThemes,
+  computeSessionStats,
+  buildSessionSummaryForDiagnostic,
+  buildTargetedMiniSession,
+  exerciseCorrectAnswer
 } from "./session.js";
 import {
   isApiConfigured,
   isFallbackApiConfigured,
   correctWriting,
   generateExercises,
-  evaluateAnswer
+  evaluateAnswer,
+  diagnoseSession
 } from "./api.js";
 
 /* --------------------------------------------------------------------------
@@ -364,12 +370,14 @@ function speakText(text, trackId) {
   try {
     const synthesis = window.speechSynthesis;
     const locale = trackId === "pt" ? "pt-BR" : "en-US";
+    const userRate = appState.settings.prefs.ttsRate || 1.0;
     synthesis.cancel();
 
     const utterance = new window.SpeechSynthesisUtterance(text);
     // Règle stricte : locale imposée par le parcours, jamais par une donnée externe.
     utterance.lang = locale;
-    utterance.rate = trackId === "pt" ? 0.94 : 1;
+    // Applique la vitesse utilisateur (0.75 / 1.0 / 1.25) avec un léger ajustement pour pt-BR
+    utterance.rate = trackId === "pt" ? userRate * 0.94 : userRate;
 
     // La voix locale est optionnelle : sans voix correspondante installée,
     // on laisse le navigateur synthétiser la langue demandée via utterance.lang.
@@ -424,6 +432,84 @@ function listenButton(text, trackId, label = "Écouter") {
     "🔊 ",
     label
   );
+}
+
+/* --------------------------------------------------------------------------
+   Dictée vocale (SpeechRecognition) pour exercices libres
+   -------------------------------------------------------------------------- */
+
+function isSpeechRecognitionSupported() {
+  if (typeof window === "undefined") return false;
+  const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+  return typeof SpeechRecognition === "function";
+}
+
+function startDictation(trackId, current, textareaElement) {
+  const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SpeechRecognition) {
+    showToast("Reconnaissance vocale non disponible sur ce navigateur.");
+    return;
+  }
+
+  const locale = trackId === "pt" ? "pt-BR" : "en-US";
+  const recognition = new SpeechRecognition();
+  recognition.lang = locale;
+  recognition.interimResults = true;
+  recognition.continuous = false;
+  recognition.maxAlternatives = 1;
+
+  const btn = document.querySelector('[aria-label="Dicter la réponse à la voix"]');
+  const originalText = btn ? btn.innerHTML : "";
+  if (btn) {
+    btn.innerHTML = '<span class="icon" aria-hidden="true">⏺</span> En écoute…';
+    btn.disabled = true;
+  }
+
+  let finalTranscript = "";
+
+  recognition.onresult = (event) => {
+    let interimTranscript = "";
+    for (let i = event.resultIndex; i < event.results.length; i++) {
+      const transcript = event.results[i][0].transcript;
+      if (event.results[i].isFinal) {
+        finalTranscript += transcript + " ";
+      } else {
+        interimTranscript += transcript;
+      }
+    }
+    const displayText = (finalTranscript + interimTranscript).trim();
+    if (textareaElement) {
+      textareaElement.value = displayText;
+      current.answer = displayText;
+    }
+  };
+
+  recognition.onerror = (event) => {
+    if (event.error !== "no-speech" && event.error !== "aborted") {
+      showToast(`Erreur de dictée : ${event.error}`);
+    }
+  };
+
+  recognition.onend = () => {
+    if (btn) {
+      btn.innerHTML = originalText;
+      btn.disabled = false;
+    }
+    const validateButton = document.getElementById("session-validate-btn");
+    if (validateButton && current.answer && String(current.answer).trim()) {
+      validateButton.disabled = false;
+    }
+  };
+
+  try {
+    recognition.start();
+  } catch {
+    if (btn) {
+      btn.innerHTML = originalText;
+      btn.disabled = false;
+    }
+    showToast("Impossible de démarrer la dictée.");
+  }
 }
 
 /* --------------------------------------------------------------------------
@@ -506,10 +592,12 @@ function buildView(view) {
       return buildWritingView();
     case "progres":
       return buildProgressView();
-        case "erreurs":
+    case "erreurs":
       return buildErrorsView();
     case "reglages":
       return buildSettingsView();
+    case "themes":
+      return buildThemeSelectionView();
     case "accueil":
     default:
       return buildHomeView();
@@ -517,6 +605,12 @@ function buildView(view) {
 }
 
 function render({ keepScroll = false } = {}) {
+  // Redirection vers la sélection de thèmes si en attente
+  if (appState.pendingThemeSelection && parseRoute() !== "themes") {
+    window.location.hash = "#/themes";
+    return;
+  }
+
   appState.view = parseRoute();
   const main = document.getElementById("app");
   if (!main) return;
@@ -818,17 +912,21 @@ function buildHomeView() {
         activeId
           ? [
               coachButton,
-              !apiReady
-                ? h(
-                    "button",
-                    {
-                      type: "button",
-                      class: "btn btn--primary btn--lg",
-                      onClick: () => go(onboardingDone ? "session" : "onboarding")
-                    },
-                    onboardingDone ? "Lancer ma session de 5 min" : "Faire mon diagnostic"
-                  )
-                : null
+              h(
+                "button",
+                {
+                  type: "button",
+                  class: "btn btn--primary btn--lg",
+                  onClick: () => {
+                    const trackId = getActiveTrackId();
+                    if (trackId) {
+                      appState.pendingThemeSelection = trackId;
+                      refreshView();
+                    }
+                  }
+                },
+                onboardingDone ? "Lancer ma session de 5 min" : "Faire mon diagnostic"
+              )
             ]
           : h(
               "button",
@@ -981,6 +1079,102 @@ function buildHomeView() {
     : null;
 
   return h("div", { class: "stack stack--lg" }, hero, trackSelection, activeActions);
+}
+
+function buildThemeSelectionView() {
+  const trackId = appState.pendingThemeSelection;
+  if (!trackId) return go("accueil");
+  const track = TRACKS[trackId];
+  const themes = getSessionThemes(trackId);
+  const currentSelection = appState.settings?.prefs?.sessionThemes || [];
+
+  const handleThemeToggle = (themeId) => {
+    const selection = [...(appState.settings?.prefs?.sessionThemes || [])];
+    const index = selection.indexOf(themeId);
+    if (index >= 0) {
+      selection.splice(index, 1);
+    } else {
+      selection.push(themeId);
+    }
+    appState.settings = {
+      ...appState.settings,
+      prefs: { ...appState.settings.prefs, sessionThemes: selection }
+    };
+    saveSettings(appState.settings);
+    refreshView();
+  };
+
+  const handleConfirm = () => {
+    appState.pendingThemeSelection = null;
+    go("session");
+  };
+
+  const handleCancel = () => {
+    appState.pendingThemeSelection = null;
+    go("accueil");
+  };
+
+  const selectedCount = currentSelection.length;
+  const allSelected = selectedCount === themes.length;
+
+  return h(
+    "section",
+    { class: "card view" },
+    h(
+      "div",
+      { class: "view__header" },
+      h("p", { class: "eyebrow" }, `Parcours ${track.label}`),
+      h("h1", { class: "view__title" }, "Choisis tes thèmes"),
+      h(
+        "p",
+        { class: "lead" },
+        "Sélectionne un ou plusieurs thèmes pour ta session. Les exercices mélangeront les registres (standard et parlé naturel)."
+      )
+    ),
+    h(
+      "div",
+      { class: "stack" },
+      themes.map((theme) =>
+        h(
+          "label",
+          {
+            class: `theme-card${currentSelection.includes(theme.id) ? " is-selected" : ""}`,
+            onClick: () => handleThemeToggle(theme.id)
+          },
+          h("input", {
+            type: "checkbox",
+            checked: currentSelection.includes(theme.id),
+            onClick: (e) => e.stopPropagation()
+          }),
+          h("span", { class: "theme-card__label" }, theme.label),
+          h("span", { class: "theme-card__desc" }, theme.description)
+        )
+      )
+    ),
+    h(
+      "div",
+      { class: "form-actions" },
+      h(
+        "button",
+        {
+          type: "button",
+          class: "btn btn--secondary",
+          onClick: handleCancel
+        },
+        "Annuler"
+      ),
+      h(
+        "button",
+        {
+          type: "button",
+          class: "btn btn--primary",
+          disabled: selectedCount === 0,
+          onClick: handleConfirm
+        },
+        `Valider (${selectedCount} thème${selectedCount > 1 ? "s" : ""})`
+      )
+    )
+  );
 }
 
 function buildHomePulse(trackId, track, trackProgress) {
@@ -1619,24 +1813,6 @@ function launchSessionWith(queue, message = null) {
   return true;
 }
 
-function exerciseCorrectAnswer(item) {
-  if (!item) return "";
-  if (item.type === "reading") {
-    const options = Array.isArray(item.options) ? item.options : [];
-    return options[item.correctIndex] || "";
-  }
-  if (item.type === "order") {
-    return Array.isArray(item.tokens) ? item.tokens.join(" ") : "";
-  }
-  if (item.type === "cloze") {
-    return Array.isArray(item.answers) ? item.answers.join(" / ") : "";
-  }
-  if (item.type === "free") {
-    return typeof item.modelAnswer === "string" ? item.modelAnswer : "";
-  }
-  return "";
-}
-
 function buildSessionBar(trackId, session) {
   const track = TRACKS[trackId];
   const item = session.items[session.index];
@@ -1761,7 +1937,11 @@ function buildSessionView() {
       appState.pendingSession = null;
     } else {
       appState.pendingSession = null;
-      queue = buildSessionQueue(trackId, getTrackProgress(trackId), { size: 10 });
+      const selectedThemes = appState.settings?.prefs?.sessionThemes || [];
+      queue = buildSessionQueue(trackId, getTrackProgress(trackId), {
+        size: 10,
+        themes: selectedThemes.length > 0 ? selectedThemes : null
+      });
     }
     if (!Array.isArray(queue) || queue.length === 0) {
       return h(
@@ -2016,6 +2196,26 @@ function buildExerciseCard(trackId, session, item) {
       }
     });
     const rawMinWords = Math.trunc(Number(item.minWords) || 0);
+
+    // Bouton de dictée vocale (SpeechRecognition)
+    const dictationButton = !locked && isSpeechRecognitionSupported()
+      ? h(
+          "button",
+          {
+            type: "button",
+            class: "btn btn--secondary btn--sm",
+            "aria-label": "Dicter la réponse à la voix",
+            onClick: () => startDictation(trackId, current, textarea)
+          },
+          h("span", { class: "icon", "aria-hidden": "true" }, "🎤"),
+          " Dicter"
+        )
+      : null;
+
+    if (dictationButton) {
+      content.push(h("div", { class: "cluster" }, dictationButton));
+    }
+
     const minWords =
       rawMinWords >= 5 ? rawMinWords : trackId === "pt" ? 12 : 20;
     content.push(
@@ -3692,6 +3892,34 @@ function buildSettingsView() {
     checked: prefs.voiceEnabled === true
   });
 
+  const ttsRateSelect = h(
+    "select",
+    {
+      id: "settings-tts-rate",
+      class: "input",
+      value: String(prefs.ttsRate ?? 1.0)
+    },
+    h("option", { value: "0.75" }, "0.75× (lent)"),
+    h("option", { value: "1.0" }, "1× (normal)"),
+    h("option", { value: "1.25" }, "1.25× (rapide)")
+  );
+
+  const fieldTtsRate = h(
+    "div",
+    { class: "field" },
+    h(
+      "label",
+      { class: "field__label", htmlFor: "settings-tts-rate" },
+      "Vitesse de lecture (TTS)"
+    ),
+    ttsRateSelect,
+    h(
+      "p",
+      { class: "field__hint" },
+      "Ajuste la vitesse de la synthèse vocale pour les exercices audio."
+    )
+  );
+
   const fieldVoice = h(
     "div",
     { class: "field" },
@@ -3737,6 +3965,7 @@ function buildSettingsView() {
     h("div", { class: "form-grid" }, fieldProvider, fieldBaseUrl, fieldModel),
     fieldKey,
     fieldVoice,
+    fieldTtsRate,
     h(
       "div",
       { class: "form-actions" },
@@ -4067,6 +4296,7 @@ function handleSaveSettings() {
   const modelInput = document.getElementById("settings-model");
   const keyInput = document.getElementById("settings-api-key");
   const voiceInput = document.getElementById("settings-voice-enabled");
+  const ttsRateInput = document.getElementById("settings-tts-rate");
 
   const rawBaseUrl = baseUrlInput
     ? baseUrlInput.value.trim()
@@ -4080,10 +4310,13 @@ function handleSaveSettings() {
   const voiceEnabled = voiceInput
     ? voiceInput.checked === true
     : appState.settings.prefs.voiceEnabled;
+  const ttsRate = ttsRateInput
+    ? parseFloat(ttsRateInput.value) || 1.0
+    : appState.settings.prefs.ttsRate || 1.0;
 
   const normalized = persistSettings({
     api: { baseUrl: rawBaseUrl, model: rawModel, apiKey: rawKey },
-    prefs: { voiceEnabled }
+    prefs: { voiceEnabled, ttsRate }
   });
   refreshView();
 
