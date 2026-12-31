@@ -1,16 +1,16 @@
 /**
- * storage.js â€” Persistance locale de Coach Langues IA.
+ * storage.js — Persistance locale de Coach Langues IA.
  *
- * RÃ´le :
- * - encapsuler TOUS les accÃ¨s Ã  localStorage (aucun autre module ne doit y toucher) ;
- * - fournir un schÃ©ma par dÃ©faut et une migration douce par `schemaVersion` ;
- * - assainir systÃ©matiquement les donnÃ©es relues ou importÃ©es (whitelist de clÃ©s,
- *   bornage des nombres et des chaÃ®nes, protection contre la pollution de prototype) ;
- * - gÃ©rer l'export / l'import de la progression SANS jamais inclure la clÃ© API.
+ * Rôle :
+ * - encapsuler TOUS les accès à localStorage (aucun autre module ne doit y toucher) ;
+ * - fournir un schéma par défaut et une migration douce par `schemaVersion` ;
+ * - assainir systématiquement les données relues ou importées (whitelist de clés,
+ *   bornage des nombres et des chaînes, protection contre la pollution de prototype) ;
+ * - gérer l'export / l'import de la progression SANS jamais inclure la clé API.
  *
- * Deux clÃ©s distinctes sont utilisÃ©es :
+ * Deux clés distinctes sont utilisées :
  * - coachLangues.v1.progress : parcours, SRS, lacunes, historique (exportable) ;
- * - coachLangues.v1.settings : configuration API et prÃ©fÃ©rences (jamais exportÃ©e).
+ * - coachLangues.v1.settings : configuration API et préférences (jamais exportée).
  */
 
 export const KEYS = Object.freeze({
@@ -91,7 +91,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
 });
 
 /* --------------------------------------------------------------------------
-   AccÃ¨s bas niveau au stockage (avec repli mÃ©moire si localStorage Ã©choue)
+   Accès bas niveau au stockage (avec repli mémoire si localStorage échoue)
    -------------------------------------------------------------------------- */
 
 const memoryStore = new Map();
@@ -114,7 +114,7 @@ function hasLocalStorage() {
   return storageAvailableCache;
 }
 
-/** Indique si localStorage est rÃ©ellement utilisable (false = mode mÃ©moire Ã©phÃ©mÃ¨re). */
+/** Indique si localStorage est réellement utilisable (false = mode mémoire éphémère). */
 export function isStorageAvailable() {
   return hasLocalStorage();
 }
@@ -132,8 +132,8 @@ function readRaw(key) {
 }
 
 /**
- * Ã‰crit une valeur brute. Retourne true si l'Ã©criture a atteint localStorage,
- * false si elle est restÃ©e en mÃ©moire (quota dÃ©passÃ© ou stockage indisponible).
+ * Écrit une valeur brute. Retourne true si l'écriture a atteint localStorage,
+ * false si elle est restée en mémoire (quota dépassé ou stockage indisponible).
  */
 function writeRaw(key, value) {
   if (hasLocalStorage()) {
@@ -142,7 +142,7 @@ function writeRaw(key, value) {
       memoryStore.delete(key);
       return true;
     } catch {
-      // Quota dÃ©passÃ© ou stockage bloquÃ© : on bascule sur le repli mÃ©moire.
+      // Quota dépassé ou stockage bloqué : on bascule sur le repli mémoire.
     }
   }
   memoryStore.set(key, value);
@@ -181,20 +181,20 @@ function isSafeId(value) {
   return typeof value === "string" && !DANGEROUS_KEYS.has(value) && ID_RE.test(value);
 }
 
-/** ChaÃ®ne nettoyÃ©e et tronquÃ©e. Retourne `fallback` si la valeur n'est pas une chaÃ®ne. */
+/** Chaîne nettoyée et tronquée. Retourne `fallback` si la valeur n'est pas une chaîne. */
 function boundedString(value, maxLength, fallback = "") {
   if (typeof value !== "string") return fallback;
   return value.trim().slice(0, maxLength);
 }
 
-/** Entier bornÃ©. Refuse tout ce qui n'est pas un nombre fini (pas de coercition implicite). */
+/** Entier borné. Refuse tout ce qui n'est pas un nombre fini (pas de coercition implicite). */
 function boundedInt(value, min, max, fallback) {
   if (typeof value !== "number" || !Number.isFinite(value)) return fallback;
   const n = Math.trunc(value);
   return Math.min(max, Math.max(min, n));
 }
 
-/** Horodatage epoch (ms) bornÃ© entre 0 et l'an 2100. */
+/** Horodatage epoch (ms) borné entre 0 et l'an 2100. */
 function boundedTimestamp(value) {
   if (typeof value !== "number" || !Number.isFinite(value)) return 0;
   return Math.min(MAX_FUTURE_TIMESTAMP, Math.max(0, Math.trunc(value)));
@@ -204,7 +204,7 @@ function isDateKey(value) {
   return typeof value === "string" && DATE_KEY_RE.test(value);
 }
 
-/** Tableau de chaÃ®nes non vides, bornÃ© en nombre d'Ã©lÃ©ments et en longueur. */
+/** Tableau de chaînes non vides, borné en nombre d'éléments et en longueur. */
 function boundedStringArray(value, minItems, maxItems, maxLength) {
   if (!Array.isArray(value)) return null;
   const result = [];
@@ -218,10 +218,10 @@ function boundedStringArray(value, minItems, maxItems, maxLength) {
 }
 
 /* --------------------------------------------------------------------------
-   SchÃ©mas par dÃ©faut
+   Schémas par défaut
    -------------------------------------------------------------------------- */
 
-/** Progression vierge pour un parcours (Anglais ou Portugais brÃ©silien). */
+/** Progression vierge pour un parcours (Anglais ou Portugais brésilien). */
 export function createDefaultTrackProgress() {
   return {
     onboarding: {
@@ -242,7 +242,7 @@ export function createDefaultTrackProgress() {
   };
 }
 
-/** Progression vierge complÃ¨te (les deux parcours sont totalement isolÃ©s). */
+/** Progression vierge complète (les deux parcours sont totalement isolés). */
 export function createDefaultProgress() {
   return {
     schemaVersion: SCHEMA_VERSION,
@@ -342,8 +342,8 @@ function sanitizeGaps(raw) {
 }
 
 /**
- * Valide et reconstruit un exercice personnalisÃ© (gÃ©nÃ©rÃ© par IA ou importÃ©).
- * Le `lang` est toujours forcÃ© sur le parcours cible : aucune fuite entre EN et pt-BR.
+ * Valide et reconstruit un exercice personnalisé (généré par IA ou importé).
+ * Le `lang` est toujours forcé sur le parcours cible : aucune fuite entre EN et pt-BR.
  */
 export function sanitizeCustomExercise(raw, trackId) {
   if (!TRACK_IDS.includes(trackId) || !isPlainObject(raw)) return null;
@@ -392,7 +392,7 @@ export function sanitizeCustomExercise(raw, trackId) {
     if (!prompt || !modelAnswer) return null;
     const instruction =
       boundedString(raw.instruction, 300, "") ||
-      "RÃ©dige ta rÃ©ponse en quelques phrases dans la langue cible.";
+      "Rédige ta réponse en quelques phrases dans la langue cible.";
     const keyPoints = boundedStringArray(raw.keyPoints, 0, 5, 220) || [];
     const minWords = boundedInt(raw.minWords, 5, 120, trackId === "pt" ? 12 : 20);
     const audioText = boundedString(raw.audioText, 1200, "");
@@ -443,8 +443,8 @@ function sanitizeHistory(raw) {
 }
 
 /**
- * Assainit une entrÃ©e d'erreur (rÃ©ponse incorrecte enregistrÃ©e pour rÃ©vision).
- * Ne stocke jamais de clÃ© API ni de donnÃ©es sensibles.
+ * Assainit une entrée d'erreur (réponse incorrecte enregistrée pour révision).
+ * Ne stocke jamais de clé API ni de données sensibles.
  */
 function sanitizeError(raw) {
   if (!isPlainObject(raw)) return null;
@@ -540,7 +540,7 @@ function sanitizeTrackProgress(raw, trackId) {
   };
 }
 
-/** Reconstruit une progression valide Ã  partir de donnÃ©es potentiellement douteuses. */
+/** Reconstruit une progression valide à partir de données potentiellement douteuses. */
 export function sanitizeProgress(raw) {
   const base = createDefaultProgress();
   if (!isPlainObject(raw)) return base;
@@ -558,7 +558,7 @@ export function sanitizeProgress(raw) {
 }
 
 /* --------------------------------------------------------------------------
-   Assainissement des rÃ©glages
+   Assainissement des réglages
    -------------------------------------------------------------------------- */
 
 function normalizeBaseUrl(value, fallback = DEFAULT_BASE_URL) {
@@ -571,7 +571,7 @@ function normalizeBaseUrl(value, fallback = DEFAULT_BASE_URL) {
       url.hostname === "localhost" ||
       url.hostname === "127.0.0.1" ||
       url.hostname === "[::1]";
-    // HTTP acceptÃ© uniquement pour un serveur local (ex. API compatible locale).
+    // HTTP accepté uniquement pour un serveur local (ex. API compatible locale).
     if (url.protocol === "http:" && !isLocal) return fallback;
     url.hash = "";
     url.search = "";
@@ -606,11 +606,20 @@ function sanitizeSettings(raw) {
   if (isPlainObject(raw.prefs) && typeof raw.prefs.voiceEnabled === "boolean") {
     base.prefs.voiceEnabled = raw.prefs.voiceEnabled;
   }
+  if (isPlainObject(raw.prefs) && typeof raw.prefs.ttsRate === "number") {
+    const rate = raw.prefs.ttsRate;
+    if ([0.75, 1.0, 1.25].includes(rate)) base.prefs.ttsRate = rate;
+  }
+  if (isPlainObject(raw.prefs) && Array.isArray(raw.prefs.sessionThemes)) {
+    base.prefs.sessionThemes = raw.prefs.sessionThemes.filter(
+      (t) => typeof t === "string" && t.length > 0
+    );
+  }
   return base;
 }
 
 /* --------------------------------------------------------------------------
-   API publique â€” progression
+   API publique — progression
    -------------------------------------------------------------------------- */
 
 /** Charge la progression depuis localStorage (ou renvoie une progression vierge). */
@@ -620,13 +629,13 @@ export function loadProgress() {
   return sanitizeProgress(parsed);
 }
 
-/** Enregistre la progression assainie. Retourne true si persistÃ©e dans localStorage. */
+/** Enregistre la progression assainie. Retourne true si persistée dans localStorage. */
 export function saveProgress(progress) {
   const clean = sanitizeProgress(progress);
   return writeJson(KEYS.progress, clean);
 }
 
-/** RÃ©initialise toute la progression (les rÃ©glages et la clÃ© API sont conservÃ©s). */
+/** Réinitialise toute la progression (les réglages et la clé API sont conservés). */
 
 /**
  * Lit la progression courante depuis localStorage (helper interne).
@@ -639,8 +648,8 @@ function getTrackProgressFromStorage(trackId) {
 }
 
 /**
- * Ajoute une entrÃ©e d'erreur au parcours cible (dÃ©doublonnage par id).
- * Retourne l'entrÃ©e crÃ©e ou mise Ã  jour, ou null si invalide.
+ * Ajoute une entrée d'erreur au parcours cible (dédoublonnage par id).
+ * Retourne l'entrée créée ou mise à jour, ou null si invalide.
  */
 export function addError(trackId, options = {}) {
   const trackProgress = getTrackProgressFromStorage(trackId);
@@ -696,7 +705,7 @@ export function addError(trackId, options = {}) {
 }
 
 /**
- * Retourne les erreurs non rÃ©visÃ©es les plus rÃ©centes d'un parcours.
+ * Retourne les erreurs non révisées les plus récentes d'un parcours.
  */
 export function getRecentErrors(trackId, limit = 10) {
   const trackProgress = getTrackProgressFromStorage(trackId);
@@ -723,17 +732,17 @@ export function resetProgress() {
 }
 
 /* --------------------------------------------------------------------------
-   API publique â€” rÃ©glages (dont la clÃ© API, jamais exportÃ©e)
+   API publique — réglages (dont la clé API, jamais exportée)
    -------------------------------------------------------------------------- */
 
-/** Lit les rÃ©glages assainis (clÃ© API vide par dÃ©faut). */
+/** Lit les réglages assainis (clé API vide par défaut). */
 export function getSettings() {
   const parsed = readJson(KEYS.settings);
   return sanitizeSettings(parsed);
 }
 
 /**
- * Met Ã  jour partiellement les rÃ©glages.
+ * Met à jour partiellement les réglages.
  * Exemple : saveSettings({ api: { apiKey: "..." } }) conserve baseUrl et model.
  */
 export function saveSettings(patch = {}) {
@@ -761,6 +770,15 @@ export function saveSettings(patch = {}) {
   if (isPlainObject(patch.prefs) && "voiceEnabled" in patch.prefs) {
     merged.prefs.voiceEnabled = patch.prefs.voiceEnabled === true;
   }
+  if (isPlainObject(patch.prefs) && "ttsRate" in patch.prefs) {
+    const rate = patch.prefs.ttsRate;
+    if ([0.75, 1.0, 1.25].includes(rate)) merged.prefs.ttsRate = rate;
+  }
+  if (isPlainObject(patch.prefs) && "sessionThemes" in patch.prefs) {
+    merged.prefs.sessionThemes = Array.isArray(patch.prefs.sessionThemes)
+      ? patch.prefs.sessionThemes.filter((t) => typeof t === "string" && t.length > 0)
+      : [];
+  }
 
   const clean = sanitizeSettings(merged);
   writeJson(KEYS.settings, clean);
@@ -768,10 +786,10 @@ export function saveSettings(patch = {}) {
 }
 
 /* --------------------------------------------------------------------------
-   Export / import de la progression (sans clÃ© API)
+   Export / import de la progression (sans clé API)
    -------------------------------------------------------------------------- */
 
-/** Construit l'objet d'export portable. Ne contient JAMAIS les rÃ©glages ni la clÃ© API. */
+/** Construit l'objet d'export portable. Ne contient JAMAIS les réglages ni la clé API. */
 export function buildExport(progress = loadProgress()) {
   return {
     format: EXPORT_FORMAT,
@@ -781,14 +799,14 @@ export function buildExport(progress = loadProgress()) {
   };
 }
 
-/** Version sÃ©rialisÃ©e (JSON indentÃ©) prÃªte Ã  Ãªtre tÃ©lÃ©chargÃ©e par app.js. */
+/** Version sérialisée (JSON indenté) prête à être téléchargée par app.js. */
 export function buildExportString(progress = loadProgress()) {
   return JSON.stringify(buildExport(progress), null, 2);
 }
 
 /**
- * Valide un import (texte JSON ou objet dÃ©jÃ  parsÃ©).
- * Retourne { ok: true, progress } ou { ok: false, error: "message en franÃ§ais" }.
+ * Valide un import (texte JSON ou objet déjà parsé).
+ * Retourne { ok: true, progress } ou { ok: false, error: "message en français" }.
  */
 export function validateImport(input) {
   let payload = input;
@@ -801,10 +819,10 @@ export function validateImport(input) {
   }
 
   if (!isPlainObject(payload)) {
-    return { ok: false, error: "Ce fichier ne correspond pas Ã  une sauvegarde Coach Langues IA." };
+    return { ok: false, error: "Ce fichier ne correspond pas à une sauvegarde Coach Langues IA." };
   }
   if (payload.format !== EXPORT_FORMAT) {
-    return { ok: false, error: "Ce fichier ne correspond pas Ã  une sauvegarde Coach Langues IA." };
+    return { ok: false, error: "Ce fichier ne correspond pas à une sauvegarde Coach Langues IA." };
   }
   if (payload.version !== EXPORT_VERSION) {
     return {
@@ -813,15 +831,15 @@ export function validateImport(input) {
     };
   }
   if (!isPlainObject(payload.progress) || !isPlainObject(payload.progress.tracks)) {
-    return { ok: false, error: "Sauvegarde incomplÃ¨te : donnÃ©es de progression manquantes." };
+    return { ok: false, error: "Sauvegarde incomplète : données de progression manquantes." };
   }
 
   return { ok: true, progress: sanitizeProgress(payload.progress) };
 }
 
 /**
- * Valide puis remplace la progression courante par une sauvegarde importÃ©e.
- * L'appelant doit avoir demandÃ© confirmation Ã  l'utilisateur avant d'appeler cette fonction.
+ * Valide puis remplace la progression courante par une sauvegarde importée.
+ * L'appelant doit avoir demandé confirmation à l'utilisateur avant d'appeler cette fonction.
  */
 export function importProgress(input) {
   const result = validateImport(input);
@@ -829,6 +847,3 @@ export function importProgress(input) {
   const saved = writeJson(KEYS.progress, result.progress);
   return { ok: true, progress: result.progress, saved };
 }
-
-
-

@@ -2002,10 +2002,78 @@ function buildExerciseCard(trackId, session, item) {
   let canSubmit = false;
 
   if (item.type === "reading") {
-    content.push(h("p", { class: "passage" }, item.text || ""));
-    if (item.audioText) {
-      const listen = listenButton(item.audioText, trackId);
-      if (listen) content.push(h("div", { class: "cluster" }, listen));
+    const passageText = item.text || "";
+    let showTranslation = false;
+    let translation = "";
+
+    const handleTranslate = async () => {
+      if (showTranslation) {
+        showTranslation = false;
+        refreshView();
+        return;
+      }
+      if (!isApiConfigured(appState.settings)) {
+        showToast("Configure une clé API dans les réglages pour la traduction.", "error");
+        return;
+      }
+      // Incrémenter le compteur de clics de traduction
+      const session = appState.session;
+      if (session) {
+        session.translationClicks = (session.translationClicks || 0) + 1;
+      }
+      try {
+        const { evaluateAnswer } = await import("./api.js");
+        const trackProgress = getTrackProgress(trackId);
+        const level = trackProgress?.onboarding?.reading?.cefr || track.startCefr;
+        const response = await evaluateAnswer({
+          settings: appState.settings,
+          track: trackId,
+          level,
+          mode: "translate",
+          prompt: `Traduis en français : ${passageText}`,
+          sentence: "",
+          expectedAnswers: [],
+          answer: ""
+        });
+        if (response.ok && response.data) {
+          translation = response.data.explicationDetaillee || response.data.explanationFr || response.data.corrected || "Traduction non disponible.";
+        } else {
+          translation = "Impossible de traduire : " + (response.message || "erreur inconnue");
+        }
+      } catch (err) {
+        translation = "Erreur de traduction : " + String(err);
+      }
+      showTranslation = true;
+      refreshView();
+    };
+
+    content.push(
+      h(
+        "div",
+        { class: "passage-with-translation" },
+        h("p", { class: "passage" }, passageText),
+        h(
+          "div",
+          { class: "cluster" },
+          item.audioText ? listenButton(item.audioText, trackId) : null,
+          h(
+            "button",
+            {
+              type: "button",
+              class: "btn btn--secondary btn--sm",
+              onClick: handleTranslate,
+              "aria-label": "Traduire le passage en français"
+            },
+            showTranslation ? "Masquer traduction" : "🌐 Traduire"
+          )
+        )
+      )
+    );
+
+    if (showTranslation && translation) {
+      content.push(
+        h("div", { class: "translation-box" }, h("p", null, translation))
+      );
     }
     content.push(h("p", { class: "question" }, item.question || ""));
     content.push(
@@ -2265,24 +2333,79 @@ function buildExerciseCard(trackId, session, item) {
 
   const actions = [];
   if (!current.submitted) {
+    // Bouton "Je ne sais pas" — enregistre comme statut "unknown" (distinct d'une erreur aléatoire)
+    const handleDontKnow = () => {
+      const session = appState.session;
+      if (!session || session.finished) return;
+      const item = session.items[session.index];
+      const current = session.current;
+      if (!item || !current || current.submitted || current.evaluating) return;
+      current.submitted = true;
+      current.correct = false;
+      current.answer = "[Je ne sais pas]";
+      current.isUnknown = true;
+      session.doneCount += 1;
+      // Enregistrer l'erreur avec flag unknown
+      const trackProgress = getTrackProgress(session.trackId);
+      const expected = exerciseCorrectAnswer(item);
+      addError(session.trackId, {
+        label: item.theme || TYPE_LABELS[item.type] || "Exercice",
+        type: item.type,
+        userAnswer: "[Je ne sais pas]",
+        correctAnswer: expected,
+        correction: "",
+        theme: item.theme || "",
+        gapCategory: item.gapCategory || "autre",
+        itemId: item.id,
+        occurredAt: Date.now(),
+        source: "session",
+        isUnknown: true
+      });
+      if (item.gapCategory) {
+        addGap(trackProgress, {
+          category: item.gapCategory,
+          label: `${item.theme || TYPE_LABELS[item.type]} — ${TYPE_LABELS[item.type]}`,
+          source: "session"
+        });
+      }
+      persistProgress();
+      announce("Réponse enregistrée comme 'Je ne sais pas'.");
+      refreshView({ focus: "#exercise-feedback" });
+    };
+
     actions.push(
       h(
-        "button",
-        {
-          id: "session-validate-btn",
-          type: "button",
-          class: "btn btn--primary",
-          disabled: !canSubmit || current.evaluating === true,
-          onClick: validateCurrentExercise
-        },
-        current.evaluating
-          ? h(
-              "span",
-              { class: "loading" },
-              h("span", { class: "spinner", "aria-hidden": "true" }),
-              "Évaluation par le Coach IA…"
-            )
-          : "Valider"
+        "div",
+        { class: "exercise-actions" },
+        h(
+          "button",
+          {
+            id: "session-validate-btn",
+            type: "button",
+            class: "btn btn--primary",
+            disabled: !canSubmit || current.evaluating === true,
+            onClick: validateCurrentExercise
+          },
+          current.evaluating
+            ? h(
+                "span",
+                { class: "loading" },
+                h("span", { class: "spinner", "aria-hidden": "true" }),
+                "Évaluation par le Coach IA…"
+              )
+            : "Valider"
+        ),
+        h(
+          "button",
+          {
+            type: "button",
+            class: "btn btn--secondary",
+            disabled: current.evaluating === true,
+            onClick: handleDontKnow,
+            "aria-label": "Je ne sais pas — signale une lacune pure à l'IA"
+          },
+          "🤷 Je ne sais pas"
+        )
       )
     );
   } else {
@@ -2729,7 +2852,7 @@ function buildSessionSummary(trackId, session) {
           class: "btn btn--secondary",
           onClick: () => go("erreurs")
         },
-        "RÃ©viser mes erreurs"
+        "Réviser mes erreurs"
       ),
       h(
         "button",
@@ -2751,6 +2874,247 @@ function buildSessionSummary(trackId, session) {
       )
     )
   );
+}
+
+/* --------------------------------------------------------------------------
+   Vue "Mes erreurs" : révision des erreurs enregistrées
+   -------------------------------------------------------------------------- */
+
+function buildErrorsView() {
+  const trackId = getActiveTrackId() || "en";
+  const track = TRACKS[trackId];
+  const trackProgress = getTrackProgress(trackId);
+  const errors = Array.isArray(trackProgress.errors) ? [...trackProgress.errors] : [];
+
+  const header = h(
+    "div",
+    { class: "view__header" },
+    h("p", { class: "eyebrow" }, `Parcours ${track.label}`),
+    h("h1", { class: "view__title" }, "Mes erreurs"),
+    h(
+      "p",
+      { class: "lead" },
+      "Révise tes erreurs passées pour transformer tes lacunes en acquis."
+    ),
+    h(
+      "div",
+      { class: "cluster", role: "group", "aria-label": "Choix du parcours" },
+      Object.keys(TRACKS).map((id) =>
+        h(
+          "button",
+          {
+            type: "button",
+            class: `btn btn--sm ${id === trackId ? "btn--primary" : "btn--secondary"}`,
+            "aria-pressed": id === trackId ? "true" : "false",
+            onClick: () => {
+              appState.progress.activeTrack = id;
+              persistProgress();
+              refreshView();
+            }
+          },
+          TRACKS[id].label
+        )
+      ),
+      badge(track.locale, `badge--${trackId}`)
+    )
+  );
+
+  if (errors.length === 0) {
+    return h(
+      "div",
+      { class: "stack stack--lg" },
+      header,
+      h(
+        "section",
+        { class: "card view" },
+        h("h2", { class: "card__title" }, "Aucune erreur enregistrée"),
+        h(
+          "p",
+          { class: "lead" },
+          "C'est excellent ! Continue tes sessions pour consolider tes acquis."
+        ),
+        h(
+          "button",
+          { type: "button", class: "btn btn--primary", onClick: () => go("session") },
+          "Lancer une session"
+        )
+      )
+    );
+  }
+
+  // Construire la file de révision via buildErrorReviewQueue (session.js)
+  const reviewQueue = buildErrorReviewQueue(trackId, trackProgress, { limit: 10 });
+
+  const errorItems = reviewQueue.map(({ item, error }, index) => {
+    const isReviewed = error.reviewed === true;
+    const errorTypeLabel = TYPE_LABELS[item.type] || item.type;
+    const gapCategoryLabel = getGapCategoryLabel(error.gapCategory || "autre");
+
+    const handleMarkReviewed = () => {
+      const trackProgress = getTrackProgress(trackId);
+      if (!trackProgress || !Array.isArray(trackProgress.errors)) return;
+      const target = trackProgress.errors.find(
+        (e) => e.id === error.id
+      );
+      if (target) {
+        target.reviewed = true;
+        persistProgress();
+        refreshView();
+      }
+    };
+
+    const handleRetry = () => {
+      // Lancer une mini-session ciblée sur cet exercice
+      const miniSession = {
+        trackId,
+        queue: [{ item, error }],
+        message: `Révision : ${errorTypeLabel} — ${gapCategoryLabel}`
+      };
+      appState.pendingSession = miniSession;
+      go("session");
+    };
+
+    return h(
+      "article",
+      { class: `error-card${isReviewed ? " is-reviewed" : ""}` },
+      h(
+        "div",
+        { class: "error-card__header" },
+        h(
+          "div",
+          { class: "cluster cluster--between" },
+          h(
+            "div",
+            { class: "cluster" },
+            badge(errorTypeLabel),
+            badge(gapCategoryLabel, "badge--category"),
+            badge(item.cefr || "", "badge--cefr")
+          ),
+          isReviewed
+            ? badge("Révisé", "badge--success")
+            : h(
+                "button",
+                {
+                  type: "button",
+                  class: "btn btn--sm btn--secondary",
+                  onClick: handleMarkReviewed
+                },
+                "Marquer révisé"
+              )
+        ),
+        h(
+          "p",
+          { class: "error-card__theme" },
+          item.theme || "Sans thème"
+        )
+      ),
+      h("div", { class: "error-card__body" }),
+      h(
+        "div",
+        { class: "error-card__comparison" },
+        h(
+          "div",
+          { class: "error-card__user" },
+          h("span", { class: "error-card__label" }, "Ta réponse :"),
+          h("span", { class: "error-card__value" }, error.userAnswer || "—")
+        ),
+        h(
+          "div",
+          { class: "error-card__correct" },
+          h("span", { class: "error-card__label" }, "Réponse attendue :"),
+          h("span", { class: "error-card__value" }, error.correctAnswer || "—")
+        )
+      ),
+      error.correction
+        ? h(
+            "div",
+            { class: "error-card__correction" },
+            h("span", { class: "error-card__label" }, "Correction / Explication :"),
+            h("span", null, error.correction)
+          )
+        : null,
+      h(
+        "div",
+        { class: "error-card__actions" },
+        h(
+          "button",
+          {
+            type: "button",
+            class: "btn btn--primary btn--sm",
+            onClick: handleRetry
+          },
+          "Réessayer cet exercice"
+        ),
+        h(
+          "button",
+          {
+            type: "button",
+            class: "btn btn--secondary btn--sm",
+            onClick: () => requestErrorExplanation(error, item, trackId)
+          },
+          "🤔 Explication IA"
+        )
+      )
+    );
+  });
+
+  return h(
+    "div",
+    { class: "stack stack--lg" },
+    header,
+    h("div", { class: "error-list" }, ...errorItems)
+  );
+}
+
+async function requestErrorExplanation(error, item, trackId) {
+  if (!isApiConfigured(appState.settings)) {
+    showToast("Configure une clé API dans les réglages pour l'explication IA.", "error");
+    return;
+  }
+  // Find the error card element and show loading
+  const card = document.querySelector(".error-card:has(.error-card__actions)");
+  if (card) {
+    const btn = card.querySelector(".btn--secondary");
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = "Analyse en cours...";
+    }
+  }
+
+  try {
+    const { evaluateAnswer } = await import("./api.js");
+    const trackProgress = getTrackProgress(trackId);
+    const level = trackProgress?.onboarding?.reading?.cefr || track.startCefr;
+
+    const response = await evaluateAnswer({
+      settings: appState.settings,
+      track: trackId,
+      level,
+      mode: "explanation",
+      userAnswer: error.userAnswer,
+      correctAnswer: error.correctAnswer,
+      exerciseType: item.type,
+      exerciseTheme: item.theme,
+      gapCategory: error.gapCategory
+    });
+
+    if (response.ok && response.data) {
+      const explanation = response.data.explanationFr || response.data.explanation || "Analyse non disponible.";
+      showToast(explanation, "info", 10000);
+    } else {
+      showToast("Impossible d'obtenir l'explication : " + (response.message || "erreur inconnue"), "error");
+    }
+  } catch (err) {
+    showToast("Erreur de connexion au coach IA : " + String(err), "error");
+  } finally {
+    if (card) {
+      const btn = card.querySelector(".btn--secondary");
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = "🤔 Explication IA";
+      }
+    }
+  }
 }
 
 /* --------------------------------------------------------------------------

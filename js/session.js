@@ -44,9 +44,9 @@ export const BLOCKING_THRESHOLD = 3; // strictement plus de 3 échecs → point 
 /** Les 4 boutons d'auto-évaluation affichés après chaque exercice. */
 export const RATING_OPTIONS = [
   { id: "again", label: "À revoir", hint: "Je ne savais pas" },
-  { id: "hard", label: "Difficile", hint: "J’ai eu du mal" },
+  { id: "hard", label: "Difficile", hint: "J'ai eu du mal" },
   { id: "good", label: "Correct", hint: "Je savais" },
-  { id: "easy", label: "Facile", hint: "C’était évident" }
+  { id: "easy", label: "Facile", hint: "C'était évident" }
 ];
 
 const RATING_IDS = new Set(RATING_OPTIONS.map((option) => option.id));
@@ -130,7 +130,7 @@ export function isItemCorrect(item, answer) {
 /** Évalue une question du diagnostic d'onboarding. */
 export function isOnboardingAnswerCorrect(question, answer) {
   if (!question || typeof question !== "object") return false;
-  if (question.dimension === "reading" || question.format === "mcq") {
+  if (question.dimension === "writing" || question.format === "mcq") {
     return isReadingChoiceCorrect(question, answer);
   }
   return isAnswerAccepted(answer, question.answers);
@@ -954,6 +954,11 @@ export function buildSessionSummaryForDiagnostic(trackId, session, stats) {
   const track = getTrack(trackId) || TRACKS.en;
   const onboarding = session.trackProgress?.onboarding;
 
+  // Compter les réponses "Je ne sais pas"
+  const unknownCount = session.items?.filter(
+    (itemState) => itemState.isUnknown === true
+  ).length || 0;
+
   return {
     track: trackId,
     trackLabel: track.label,
@@ -961,6 +966,8 @@ export function buildSessionSummaryForDiagnostic(trackId, session, stats) {
     durationSec: session.elapsedSec || 0,
     totalExercises: stats.total,
     correctExercises: stats.correct,
+    unknownAnswers: unknownCount,
+    translationClicks: session.translationClicks || 0,
     accuracy: stats.total > 0 ? Math.round((stats.correct / stats.total) * 100) : 0,
     avgTimePerQuestion: stats.avgTimePerQuestion,
     byType: Object.fromEntries(
@@ -979,7 +986,8 @@ export function buildSessionSummaryForDiagnostic(trackId, session, stats) {
       userAnswer: e.userAnswer,
       correctAnswer: e.correctAnswer,
       explanation: e.explanation,
-      aiFeedback: e.aiFeedback ? { corrected: e.aiFeedback.corrected, explanationFr: e.aiFeedback.explanationFr } : null
+      aiFeedback: e.aiFeedback ? { corrected: e.aiFeedback.corrected, explanationFr: e.aiFeedback.explanationFr } : null,
+      isUnknown: e.isUnknown === true
     }))
   };
 }
@@ -1046,8 +1054,8 @@ export async function buildTargetedMiniSession(trackId, trackProgress, weakPoint
 }
 
 /**
- * Construit une file de rÃ©vision Ã  partir des erreurs enregistrÃ©es pour un parcours.
- * Priorise les erreurs non rÃ©visÃ©es, les plus rÃ©centes d'abord.
+ * Construit une file de révision à partir des erreurs enregistrées pour un parcours.
+ * Priorise les erreurs non révisées, les plus récentes d'abord.
  * Retourne un tableau d'objets { item, error } compatibles avec la file de session.
  */
 export function buildErrorReviewQueue(trackId, trackProgress, options = {}) {
@@ -1061,7 +1069,7 @@ export function buildErrorReviewQueue(trackId, trackProgress, options = {}) {
     if (item && item.id) byId.set(item.id, item);
   }
 
-  // Aussi inclure les exercices personnalisÃ©s
+  // Aussi inclure les exercices personnalisés
   const custom = Array.isArray(trackProgress.customExercises) ? trackProgress.customExercises : [];
   for (const item of custom) {
     if (item && item.id) byId.set(item.id, item);
@@ -1070,7 +1078,7 @@ export function buildErrorReviewQueue(trackId, trackProgress, options = {}) {
   const reviewed = new Set();
   const queue = [];
 
-  // D'abord les erreurs non rÃ©visÃ©es (plus rÃ©centes d'abord)
+  // D'abord les erreurs non révisées (plus récentes d'abord)
   for (const error of errors) {
     if (queue.length >= limit) break;
     if (error.reviewed) continue;
@@ -1080,7 +1088,7 @@ export function buildErrorReviewQueue(trackId, trackProgress, options = {}) {
     queue.push({ item, error });
   }
 
-  // ComplÃ¨ter avec des erreurs dÃ©jÃ  rÃ©visÃ©es si besoin
+  // Compléter avec des erreurs déjà révisées si besoin
   if (queue.length < limit) {
     for (const error of errors) {
       if (queue.length >= limit) break;
