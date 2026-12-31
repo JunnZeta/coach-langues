@@ -31,7 +31,8 @@ import {
   DEFAULT_BASE_URL,
   DEFAULT_MODEL,
   DEFAULT_FALLBACK_BASE_URL,
-  DEFAULT_FALLBACK_MODEL
+  DEFAULT_FALLBACK_MODEL,
+  KNOWN_PROVIDERS
 } from "./storage.js";
 import {
   RATING_OPTIONS,
@@ -3582,6 +3583,43 @@ function buildSettingsView() {
     "Afficher"
   );
 
+  const providerSelect = h(
+    "select",
+    {
+      id: "settings-provider",
+      class: "input",
+      onChange: (event) => {
+        const key = event.target.value;
+        if (!key || !KNOWN_PROVIDERS[key]) return;
+        const provider = KNOWN_PROVIDERS[key];
+        const baseUrlInput = document.getElementById("settings-base-url");
+        const modelInput = document.getElementById("settings-model");
+        if (baseUrlInput) baseUrlInput.value = provider.baseUrl;
+        if (modelInput) modelInput.value = provider.model;
+      }
+    },
+    h("option", { value: "", disabled: true, selected: true }, "Choisir un fournisseur (pré-remplit l'URL et le modèle)"),
+    ...Object.entries(KNOWN_PROVIDERS).map(([key, provider]) =>
+      h("option", { value: key }, `${provider.name} (${provider.model})`)
+    )
+  );
+
+  const fieldProvider = h(
+    "div",
+    { class: "field" },
+    h(
+      "label",
+      { class: "field__label", htmlFor: "settings-provider" },
+      "Fournisseur IA"
+    ),
+    providerSelect,
+    h(
+      "p",
+      { class: "field__hint" },
+      "Sélectionnez un fournisseur pour pré-remplir l'URL de base et le modèle. Vous pouvez aussi les modifier manuellement."
+    )
+  );
+
   const fieldBaseUrl = h(
     "div",
     { class: "field" },
@@ -3696,7 +3734,7 @@ function buildSettingsView() {
       ),
       apiReady ? badge("Coach IA prêt", "badge--success") : badge("Mode hors-ligne", "badge--info")
     ),
-    h("div", { class: "form-grid" }, fieldBaseUrl, fieldModel),
+    h("div", { class: "form-grid" }, fieldProvider, fieldBaseUrl, fieldModel),
     fieldKey,
     fieldVoice,
     h(
@@ -3750,6 +3788,43 @@ function buildSettingsView() {
     "Afficher"
   );
 
+  const fallbackProviderSelect = h(
+    "select",
+    {
+      id: "settings-fallback-provider",
+      class: "input",
+      onChange: (event) => {
+        const key = event.target.value;
+        if (!key || !KNOWN_PROVIDERS[key]) return;
+        const provider = KNOWN_PROVIDERS[key];
+        const baseUrlInput = document.getElementById("settings-fallback-base-url");
+        const modelInput = document.getElementById("settings-fallback-model");
+        if (baseUrlInput) baseUrlInput.value = provider.baseUrl;
+        if (modelInput) modelInput.value = provider.model;
+      }
+    },
+    h("option", { value: "", disabled: true, selected: true }, "Choisir un fournisseur (pré-remplit l'URL et le modèle)"),
+    ...Object.entries(KNOWN_PROVIDERS).map(([key, provider]) =>
+      h("option", { value: key }, `${provider.name} (${provider.model})`)
+    )
+  );
+
+  const fieldFallbackProvider = h(
+    "div",
+    { class: "field" },
+    h(
+      "label",
+      { class: "field__label", htmlFor: "settings-fallback-provider" },
+      "Fournisseur IA de secours"
+    ),
+    fallbackProviderSelect,
+    h(
+      "p",
+      { class: "field__hint" },
+      "Sélectionnez un fournisseur pour pré-remplir l'URL de base et le modèle de secours. Vous pouvez aussi les modifier manuellement."
+    )
+  );
+
   const fallbackForm = h(
     "form",
     {
@@ -3785,6 +3860,7 @@ function buildSettingsView() {
     h(
       "div",
       { class: "form-grid" },
+      fieldFallbackProvider,
       h(
         "div",
         { class: "field" },

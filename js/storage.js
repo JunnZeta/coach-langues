@@ -26,7 +26,30 @@ export const DEFAULT_BASE_URL = "https://openrouter.ai/api/v1";
 export const DEFAULT_MODEL = "openrouter/free";
 export const DEFAULT_FALLBACK_BASE_URL = "https://api.mistral.ai/v1";
 export const DEFAULT_FALLBACK_MODEL = "mistral-small-latest";
-// Ancien modÃ¨le par dÃ©faut, souvent saturÃ© (HTTP 429) : migrÃ© automatiquement.
+
+// Known AI providers compatible with OpenAI API format
+export const KNOWN_PROVIDERS = Object.freeze({
+  openrouter: {
+    name: "OpenRouter",
+    baseUrl: "https://openrouter.ai/api/v1",
+    model: "openrouter/free",
+    url: "https://openrouter.ai"
+  },
+  groq: {
+    name: "Groq",
+    baseUrl: "https://api.groq.com/openai/v1",
+    model: "llama-3.3-70b-versatile",
+    url: "https://groq.com"
+  },
+  mistral: {
+    name: "Mistral AI",
+    baseUrl: "https://api.mistral.ai/v1",
+    model: "mistral-small-latest",
+    url: "https://mistral.ai"
+  }
+});
+
+// Ancien modèle par défaut, souvent saturé (HTTP 429) : migré automatiquement.
 const LEGACY_DEFAULT_MODEL = "z-ai/glm-5.3:free";
 
 const TRACK_IDS = ["en", "pt"];
