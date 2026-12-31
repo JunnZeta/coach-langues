@@ -227,6 +227,21 @@ function badge(text, variant = "") {
   return h("span", { class: `badge${variant ? ` badge--${variant}` : ""}` }, text);
 }
 
+/** Libellé court d'une provenance (IA / session / hors-ligne) pour les badges. */
+function sourceLabel(source) {
+  if (source === "ai") return "IA";
+  if (source === "offline") return "Hors-ligne";
+  if (source === "session") return "Session";
+  return null;
+}
+
+/** Badge de provenance affiché à côté d'un exercice ou d'une erreur. */
+function sourceBadge(source) {
+  const label = sourceLabel(source);
+  if (!label) return null;
+  return badge(label, "badge--source");
+}
+
 function formatDuration(totalSeconds) {
   const seconds = Math.max(0, Math.trunc(Number(totalSeconds) || 0));
   const minutes = Math.floor(seconds / 60);
@@ -768,7 +783,9 @@ function feedbackBox({
   correctAnswerLabel = "Réponse attendue : ",
   title = null,
   coachNote = null,
-  variant = null
+  variant = null,
+  source = null,
+  onExplain = null
 }) {
   const variantClass =
     variant === "warning"
@@ -776,6 +793,21 @@ function feedbackBox({
       : correct
         ? "feedback--correct"
         : "feedback--wrong";
+  const meta = [];
+  if (source) meta.push(sourceBadge(source));
+  if (!correct && onExplain) {
+    meta.push(
+      h(
+        "button",
+        {
+          type: "button",
+          class: "btn btn--secondary btn--sm",
+          onClick: onExplain
+        },
+        "🇫🇷 Explication en français"
+      )
+    );
+  }
   return h(
     "div",
     {
@@ -789,6 +821,7 @@ function feedbackBox({
       { class: "feedback__title" },
       title || (correct ? "Bonne réponse !" : "Réponse à revoir")
     ),
+    meta.length > 0 ? h("div", { class: "cluster" }, ...meta) : null,
     explanation ? h("p", { class: "feedback__text" }, explanation) : null,
     !correct && correctAnswer
       ? h("p", { class: "feedback__text" }, correctAnswerLabel, correctAnswer)
@@ -807,7 +840,9 @@ function feedbackBoxWithAi({
   explanation = "",
   correctAnswer = "",
   correctAnswerLabel = "Réponse attendue : ",
-  aiFeedback = null
+  aiFeedback = null,
+  source = null,
+  onExplain = null
 }) {
   let title = null;
   let coachNote = null;
@@ -848,7 +883,9 @@ function feedbackBoxWithAi({
     correctAnswerLabel,
     title,
     coachNote,
-    variant
+    variant,
+    source,
+    onExplain
   });
 }
 
@@ -2326,7 +2363,9 @@ function buildExerciseCard(trackId, session, item) {
         correctAnswer: exerciseCorrectAnswer(item),
         correctAnswerLabel:
           item.type === "free" ? "Réponse modèle : " : "Réponse attendue : ",
-        aiFeedback: current.aiFeedback
+        aiFeedback: current.aiFeedback,
+        source: current.aiFeedback ? current.aiFeedback.source : null,
+        onExplain: () => requestExerciseExplanation(item, current, trackId)
       })
     );
   }
@@ -2348,7 +2387,7 @@ function buildExerciseCard(trackId, session, item) {
       // Enregistrer l'erreur avec flag unknown
       const trackProgress = getTrackProgress(session.trackId);
       const expected = exerciseCorrectAnswer(item);
-      addError(session.trackId, {
+      const errorEntry = addError(session.trackId, {
         label: item.theme || TYPE_LABELS[item.type] || "Exercice",
         type: item.type,
         userAnswer: "[Je ne sais pas]",
@@ -2361,6 +2400,9 @@ function buildExerciseCard(trackId, session, item) {
         source: "session",
         isUnknown: true
       });
+      if (errorEntry && Array.isArray(trackProgress.errors)) {
+        trackProgress.errors.push(errorEntry);
+      }
       if (item.gapCategory) {
         addGap(trackProgress, {
           category: item.gapCategory,
@@ -2474,7 +2516,7 @@ function finalizeSessionExercise(session, item, current, options = {}) {
     const expected = exerciseCorrectAnswer(item);
     const userAnswer = current.answer != null ? String(current.answer) : "";
     const correction = current.aiFeedback?.corrected || current.aiFeedback?.explanationFr || "";
-    addError(session.trackId, {
+    const errorEntry = addError(session.trackId, {
       label: item.theme || TYPE_LABELS[item.type] || "Exercice",
       type: item.type,
       userAnswer,
@@ -2486,6 +2528,9 @@ function finalizeSessionExercise(session, item, current, options = {}) {
       occurredAt: Date.now(),
       source: current.aiFeedback?.source === "ai" ? "ai" : "session"
     });
+    if (errorEntry && Array.isArray(trackProgress.errors)) {
+      trackProgress.errors.push(errorEntry);
+    }
     if (gap && typeof gap.label === "string" && gap.label.trim()) {
       addGap(trackProgress, {
         category: gap.category || item.gapCategory || "autre",
@@ -2988,6 +3033,7 @@ function buildErrorsView() {
             { class: "cluster" },
             badge(errorTypeLabel),
             badge(gapCategoryLabel, "badge--category"),
+            badge(sourceLabel(error.source), "badge--source"),
             badge(item.cefr || "", "badge--cefr")
           ),
           isReviewed
@@ -3113,6 +3159,71 @@ async function requestErrorExplanation(error, item, trackId) {
         btn.disabled = false;
         btn.textContent = "🤔 Explication IA";
       }
+    }
+  }
+}
+
+/**
+ * Demande une explication en français de l'erreur sur l'exercice en cours.
+ * S'appuie sur le Coach IA si configuré, sinon restitue l'explication locale.
+ */
+async function requestExerciseExplanation(item, current, trackId) {
+  if (!isApiConfigured(appState.settings)) {
+    showToast(
+      current.aiFeedback?.explanationFr ||
+        item.explanation ||
+        "Aucune explication disponible sans clé API.",
+      "info",
+      8000
+    );
+    return;
+  }
+  const card = document.getElementById("exercise-feedback");
+  let btn = null;
+  if (card) {
+    btn = card.querySelector(".btn--secondary");
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = "Recherche de l'explication…";
+    }
+  }
+
+  try {
+    const { evaluateAnswer } = await import("./api.js");
+    const trackProgress = getTrackProgress(trackId);
+    const level =
+      trackProgress?.onboarding?.reading?.cefr || TRACKS[trackId].startCefr;
+    const response = await evaluateAnswer({
+      settings: appState.settings,
+      track: trackId,
+      level,
+      mode: "explanation",
+      userAnswer: current.answer != null ? String(current.answer) : "",
+      correctAnswer: exerciseCorrectAnswer(item),
+      exerciseType: item.type,
+      exerciseTheme: item.theme,
+      gapCategory: item.gapCategory
+    });
+
+    if (response.ok && response.data) {
+      const explanation =
+        response.data.explanationFr ||
+        response.data.explanation ||
+        "Analyse non disponible.";
+      showToast(explanation, "info", 10000);
+    } else {
+      showToast(
+        "Impossible d'obtenir l'explication : " +
+          (response.message || "erreur inconnue"),
+        "error"
+      );
+    }
+  } catch (err) {
+    showToast("Erreur de connexion au coach IA : " + String(err), "error");
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = "🇫🇷 Explication en français";
     }
   }
 }

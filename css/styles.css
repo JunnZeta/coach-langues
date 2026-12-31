@@ -708,6 +708,11 @@ button {
   color: var(--color-pt);
 }
 
+.badge--source {
+  background: var(--color-info-soft);
+  color: var(--color-info);
+}
+
 /* Barre de progression */
 .progress {
   position: relative;

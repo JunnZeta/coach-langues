@@ -110,6 +110,11 @@ export function exerciseCorrectAnswer(item) {
     return options[item.correctIndex] || "";
   }
   if (item.type === "order") {
+    // Priorité à audioText qui contient la phrase correcte complète,
+    // sinon fallback sur tokens (au cas où l'IA les aurait mélangés)
+    if (typeof item.audioText === "string" && item.audioText.trim()) {
+      return item.audioText.trim();
+    }
     return Array.isArray(item.tokens) ? item.tokens.join(" ") : "";
   }
   if (item.type === "cloze") {
@@ -870,14 +875,14 @@ export const SESSION_THEMES = Object.freeze({
     { id: "travel", label: "Voyage", description: "Réservations, directions, hébergement, activités" },
     { id: "work", label: "Travail & Tech", description: "Réunions, emails, cybersécurité, outils, IA" },
     { id: "conversation", label: "Conversations naturelles", description: "Discussions informelles, opinions, anecdotes, humour" },
-    { id: "culture", label: "Culture", description: "Littérature, cinéma, musique, actualité, société" }
+    { id: "culture", label: "Culture & Politique", description: "Littérature, cinéma, musique, actualité, politique, société" }
   ],
   pt: [
     { id: "daily", label: "Vie quotidienne", description: "Routines, courses, famille, maison" },
     { id: "travel", label: "Voyage", description: "Transports, hébergement, tourisme, restaurant" },
     { id: "work", label: "Travail & Tech", description: "Bureau, réunions, outils numériques, emails" },
     { id: "conversation", label: "Conversations naturelles", description: "Bavardage, opinions, projets, anecdotes" },
-    { id: "culture", label: "Culture", description: "Musique brésilienne, fêtes, littérature, société" }
+    { id: "culture", label: "Culture & Politique", description: "Livres, cinéma, musique, actualité, politique et société" }
   ]
 });
 
