@@ -28,6 +28,8 @@ import {
   resetProgress,
   sanitizeCustomExercise,
   isStorageAvailable,
+  getSeenSentences,
+  addSeenSentence,
   DEFAULT_BASE_URL,
   DEFAULT_MODEL,
   DEFAULT_FALLBACK_BASE_URL,
@@ -115,7 +117,8 @@ const appState = {
   generationOrigin: null,
   generationToken: 0,
   lastGenerated: null,
-  storageWarned: false
+  storageWarned: false,
+  errorExplanations: {}
 };
 
 /* --------------------------------------------------------------------------
@@ -2408,7 +2411,8 @@ function buildExerciseCard(trackId, session, item) {
         itemId: item.id,
         occurredAt: Date.now(),
         source: "session",
-        isUnknown: true
+        isUnknown: true,
+        originalItem: item
       });
       if (errorEntry && Array.isArray(trackProgress.errors)) {
         trackProgress.errors.push(errorEntry);
@@ -2524,7 +2528,12 @@ function finalizeSessionExercise(session, item, current, options = {}) {
   if (!current.correct) {
     const trackProgress = getTrackProgress(session.trackId);
     const expected = exerciseCorrectAnswer(item);
-    const userAnswer = current.answer != null ? String(current.answer) : "";
+    const userAnswer =
+      current.answer != null
+        ? Array.isArray(current.answer)
+          ? current.answer.join(" ")
+          : String(current.answer)
+        : "";
     const correction = current.aiFeedback?.corrected || current.aiFeedback?.explanationFr || "";
     const errorEntry = addError(session.trackId, {
       label: item.theme || TYPE_LABELS[item.type] || "Exercice",
@@ -2536,7 +2545,8 @@ function finalizeSessionExercise(session, item, current, options = {}) {
       gapCategory: item.gapCategory || "autre",
       itemId: item.id,
       occurredAt: Date.now(),
-      source: current.aiFeedback?.source === "ai" ? "ai" : "session"
+      source: current.aiFeedback?.source === "ai" ? "ai" : "session",
+      originalItem: item
     });
     if (errorEntry && Array.isArray(trackProgress.errors)) {
       trackProgress.errors.push(errorEntry);
@@ -3019,10 +3029,13 @@ function buildErrorsView() {
     };
 
     const handleRetry = () => {
-      // Lancer une mini-session ciblée sur cet exercice
+      // Lancer une mini-session ciblée sur cet exercice.
+      // Utilise la copie complète de l'exercice original (originalItem) stockée
+      // dans l'entrée d'erreur pour conserver le type technique et les options/mots.
+      const replayItem = error.originalItem || item;
       const miniSession = {
         trackId,
-        queue: [{ item, error }],
+        queue: [{ item: replayItem, error }],
         message: `Révision : ${errorTypeLabel} — ${gapCategoryLabel}`
       };
       appState.pendingSession = miniSession;
@@ -3110,7 +3123,19 @@ function buildErrorsView() {
           },
           "🤔 Explication IA"
         )
-      )
+      ),
+      appState.errorExplanations[error.id]
+        ? h(
+            "div",
+            { class: "error-card__explanation" },
+            h(
+              "span",
+              { class: "error-card__label" },
+              "Explication :"
+            ),
+            h("p", { class: "error-item__text" }, appState.errorExplanations[error.id])
+          )
+        : null
     );
   });
 
@@ -3155,7 +3180,11 @@ async function requestErrorExplanation(error, item, trackId) {
     });
 
     if (response.ok && response.data) {
-      const explanation = response.data.explanationFr || response.data.explanation || "Analyse non disponible.";
+      const explanation =
+        response.data.explanationFr || response.data.explanation || "Analyse non disponible.";
+      // Stocker l'explication pour l'afficher directement sous le bouton dans la carte.
+      appState.errorExplanations[error.id] = explanation;
+      refreshView();
       showToast(explanation, "info", 10000);
     } else {
       showToast("Impossible d'obtenir l'explication : " + (response.message || "erreur inconnue"), "error");
@@ -3208,7 +3237,12 @@ async function requestExerciseExplanation(item, current, trackId) {
       track: trackId,
       level,
       mode: "explanation",
-      userAnswer: current.answer != null ? String(current.answer) : "",
+      userAnswer:
+        current.answer != null
+          ? Array.isArray(current.answer)
+            ? current.answer.join(" ")
+            : String(current.answer)
+          : "",
       correctAnswer: exerciseCorrectAnswer(item),
       exerciseType: item.type,
       exerciseTheme: item.theme,
@@ -4132,6 +4166,7 @@ async function handleGenerateCoachSession() {
 
   const track = TRACKS[trackId];
   const trackProgress = getTrackProgress(trackId);
+  const seenSentences = getSeenSentences(trackId);
   appState.generationToken += 1;
   const token = appState.generationToken;
   appState.generating = true;
@@ -4166,7 +4201,8 @@ async function handleGenerateCoachSession() {
       count: 6,
       profile,
       requiredTypes: ["reading", "order", "cloze", "free"],
-      exactCount: true
+      exactCount: true,
+      seenSentences
     });
 
     if (abandonIfStale()) return;
@@ -4196,6 +4232,12 @@ async function handleGenerateCoachSession() {
           ...added
         ].slice(-50);
         persistProgress();
+        // Enregistrer les phrases générées pour éviter les répétitions à la prochaine session.
+        for (const ex of added) {
+          if (ex.audioText) addSeenSentence(trackId, ex.audioText);
+          else if (ex.sentence) addSeenSentence(trackId, ex.sentence);
+          else if (ex.text) addSeenSentence(trackId, ex.text);
+        }
         queue = added;
         message =
           added.length === 6
@@ -4205,17 +4247,31 @@ async function handleGenerateCoachSession() {
         queue = buildGapExercises(trackId, trackProgress, { count: 6 });
         message =
           "Les exercices IA n’étaient pas tous exploitables : 6 exercices locaux ciblés prennent le relais.";
+        showToast(
+          "Génération IA incomplète : repli sur la banque locale. Vérifie ta clé API ou réessaie plus tard.",
+          "warning"
+        );
       }
     } else {
       const reason = result?.message || "Le coach IA est indisponible.";
       queue = buildGapExercises(trackId, trackProgress, { count: 6 });
       message = `${reason} 6 exercices locaux ciblés prennent le relais.`;
+      showToast(
+        "Échec de la génération IA (" +
+          reason +
+          ") : repli sur les exercices locaux.",
+        "warning"
+      );
     }
   } catch {
     if (abandonIfStale()) return;
     queue = buildGapExercises(trackId, trackProgress, { count: 6 });
     message =
       "Le coach IA est injoignable : 6 exercices locaux ciblés prennent le relais.";
+    showToast(
+      "Le coach IA est injoignable : repli sur les exercices locaux.",
+      "warning"
+    );
   }
 
   appState.generating = false;

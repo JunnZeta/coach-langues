@@ -1538,7 +1538,8 @@ async function generateExercisesWithSettings({
   timeoutMs = REQUEST_TIMEOUT_MS,
   profile = null,
   requiredTypes = null,
-  exactCount = false
+  exactCount = false,
+  seenSentences = []
 }) {
   const trackId = track === "pt" ? "pt" : "en";
   const trackConfig = getTrack(trackId) || TRACKS.en;
@@ -1650,6 +1651,19 @@ async function generateExercisesWithSettings({
   if (exactCount) {
     extraLines.push(
       `Le tableau doit contenir exactement ${requested} exercices valides.`
+    );
+  }
+  // Interdiction stricte de réutiliser des phrases déjà vues (anti-répétition).
+  const seen = Array.isArray(seenSentences) ? seenSentences.slice(0, 30) : [];
+  if (seen.length > 0) {
+    extraLines.push(
+      "Phrases/questions DÉJÀ POSEES (interdiction stricte de les réutiliser ou de les reformuler de manière trop proche) :\n" +
+        seen.map((s) => `- « ${cleanString(s, 140)} »`).join("\n") +
+        "\nCrée uniquement des situations, phrases et questions NOUVELLES et variées, jamais vues ci-dessus."
+    );
+  } else {
+    extraLines.push(
+      "Aucune phrase n'a encore été posée dans ce parcours : crée des exercices variés et authentiques."
     );
   }
 

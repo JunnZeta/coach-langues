@@ -234,6 +234,7 @@ export function createDefaultTrackProgress() {
     customExercises: [],
     history: [],
     errors: [],
+    seenSentences: [],
     stats: {
       streak: { current: 0, best: 0, lastDate: null },
       totalExercises: 0,
@@ -536,6 +537,9 @@ function sanitizeTrackProgress(raw, trackId) {
     customExercises: sanitizeCustomExercises(raw.customExercises, trackId),
     history: sanitizeHistory(raw.history),
     errors: sanitizeErrors(raw.errors, trackId),
+    seenSentences: Array.isArray(raw.seenSentences)
+      ? raw.seenSentences.filter((s) => typeof s === "string" && s.trim()).slice(0, 30)
+      : [],
     stats: sanitizeStats(raw.stats)
   };
 }
@@ -664,7 +668,8 @@ export function addError(trackId, options = {}) {
     gapCategory = "autre",
     itemId = "",
     occurredAt = Date.now(),
-    source = "session"
+    source = "session",
+    originalItem = null
   } = options;
   if (!trackId || !label) return null;
 
@@ -695,7 +700,8 @@ export function addError(trackId, options = {}) {
     itemId,
     occurredAt: boundedTimestamp(occurredAt),
     reviewed: false,
-    reviewCount: 0
+    reviewCount: 0,
+    originalItem
   };
   trackProgress.errors.push(entry);
   if (trackProgress.errors.length > MAX_ERRORS) {
@@ -723,6 +729,43 @@ export function clearErrors(trackId) {
   if (!trackProgress) return false;
   trackProgress.errors = [];
   return writeJson(KEYS.progress, loadProgress());
+}
+
+/**
+ * Retourne les dernières phrases/questions déjà posées (pour éviter les répétitions).
+ * Stocké dans trackProgress.seenSentences (max 30 entrées).
+ */
+export function getSeenSentences(trackId) {
+  const trackProgress = getTrackProgressFromStorage(trackId);
+  if (!trackProgress || !Array.isArray(trackProgress.seenSentences)) return [];
+  return [...trackProgress.seenSentences];
+}
+
+/**
+ * Enregistre une phrase/question déjà posée (max 30, FIFO).
+ */
+export function addSeenSentence(trackId, sentence) {
+  const progress = loadProgress();
+  const trackProgress = progress?.tracks?.[trackId];
+  if (!trackProgress) return false;
+  if (!Array.isArray(trackProgress.seenSentences)) trackProgress.seenSentences = [];
+  const s = String(sentence).trim();
+  if (!s) return false;
+  trackProgress.seenSentences = [s, ...trackProgress.seenSentences].filter(
+    (v, i, arr) => arr.indexOf(v) === i
+  ).slice(0, 30);
+  return writeJson(KEYS.progress, progress);
+}
+
+/**
+ * Vide l'historique des phrases vues d'un parcours.
+ */
+export function clearSeenSentences(trackId) {
+  const progress = loadProgress();
+  const trackProgress = progress?.tracks?.[trackId];
+  if (!trackProgress) return false;
+  trackProgress.seenSentences = [];
+  return writeJson(KEYS.progress, progress);
 }
 
 export function resetProgress() {

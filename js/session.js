@@ -1092,7 +1092,8 @@ export function buildErrorReviewQueue(trackId, trackProgress, options = {}) {
   for (const error of errors) {
     if (queue.length >= limit) break;
     if (error.reviewed) continue;
-    const item = byId.get(error.itemId);
+    let item = byId.get(error.itemId);
+    if (!item && error.originalItem) item = error.originalItem;
     if (!item) continue;
     reviewed.add(error.itemId);
     queue.push({ item, error });
@@ -1103,7 +1104,8 @@ export function buildErrorReviewQueue(trackId, trackProgress, options = {}) {
     for (const error of errors) {
       if (queue.length >= limit) break;
       if (!error.itemId || reviewed.has(error.itemId)) continue;
-      const item = byId.get(error.itemId);
+      let item = byId.get(error.itemId);
+      if (!item && error.originalItem) item = error.originalItem;
       if (!item) continue;
       reviewed.add(error.itemId);
       queue.push({ item, error });
