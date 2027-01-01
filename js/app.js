@@ -1320,7 +1320,17 @@ function onboardingCorrectAnswer(question) {
   if (Array.isArray(question.options) && Number.isInteger(question.correctIndex)) {
     return question.options[question.correctIndex] || "";
   }
-  if (Array.isArray(question.answers)) return question.answers.join(" / ");
+  if (Array.isArray(question.answers)) {
+    const seen = new Set();
+    return question.answers
+      .filter((entry) => {
+        const n = String(entry).trim();
+        if (!n || seen.has(n)) return false;
+        seen.add(n);
+        return true;
+      })
+      .join(" / ");
+  }
   return "";
 }
 
@@ -3130,7 +3140,7 @@ async function requestErrorExplanation(error, item, trackId) {
   try {
     const { evaluateAnswer } = await import("./api.js");
     const trackProgress = getTrackProgress(trackId);
-    const level = trackProgress?.onboarding?.reading?.cefr || track.startCefr;
+    const level = trackProgress?.onboarding?.reading?.cefr || TRACKS[trackId].startCefr;
 
     const response = await evaluateAnswer({
       settings: appState.settings,

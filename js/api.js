@@ -279,15 +279,17 @@ async function callChatWithProvider(
       signal: controller.signal
     });
 
+  const isGroq = endpoint.toLowerCase().includes("groq.com");
   let response;
   try {
-    response = await sendChatRequest({
-      ...basePayload,
-      reasoning: { effort: "minimal" }
-    });
+    // Groq n’accepte pas le champ `reasoning` : on l’envoie uniquement aux
+    // fournisseurs qui le supportent (OpenRouter, Mistral…).
+    response = await sendChatRequest(
+      isGroq ? basePayload : { ...basePayload, reasoning: { effort: "minimal" } }
+    );
     // Certains fournisseurs refusent le champ `reasoning` (400) : on relance
     // une seule fois la même requête sans ce champ.
-    if (response && !response.ok && response.status === 400) {
+    if (!isGroq && response && !response.ok && response.status === 400) {
       response = await sendChatRequest(basePayload);
     }
   } catch (error) {
@@ -367,7 +369,8 @@ const FAILOVER_ERROR_CODES = new Set([
   "TIMEOUT",
   "NETWORK",
   "SERVER",
-  "BAD_JSON"
+  "BAD_JSON",
+  "BAD_REQUEST"
 ]);
 
 /** Construit des réglages temporaires dont l'API principale est l'API de secours. */

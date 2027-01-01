@@ -30,7 +30,7 @@ export const TRACKS = {
       "Objectif B1/B2 : gagner en fluidité avec des expressions naturelles et des thèmes stimulants (cybersécurité, tech, économie, actualité, culture, politique, littérature).",
     startCefr: "A2",
     targetCefr: "B2",
-    themes: ["cybersécurité", "technologie", "économie", "actualité", "culture", "politique", "littérature"],
+    themes: ["cybersécurité", "technologie", "économie", "actualité", "culture", "politique", "littérature", "voyage", "vie quotidienne"],
     // Pourcentage de bonnes réponses (0 à 100) → niveau CECRL estimé.
     levelScale: [
       { minPercent: 0, cefr: "A1" },
@@ -1011,16 +1011,63 @@ export const BANK = {
       explanation: "Present perfect continuous « has been working » avec « since » + date de début : l’action continue encore aujourd’hui."
     },
     {
-      id: "en-cloze-15",
+      id: "en-cloze-16",
       lang: "en",
       type: "cloze",
+      cefr: "B2",
+      theme: "économie",
+      gapCategory: "conjugaison",
+      sentence: "The market ___ (to grow) rapidly after the new policy was announced.",
+      answers: ["has grown"],
+      audioText: "The market has grown rapidly after the new policy was announced.",
+      explanation: "Present perfect 'has grown' : une action passee qui a un resultat dans le present. 'Is growing' serait le present continu, inadapte ici."
+    },
+    {
+      id: "en-order-09",
+      lang: "en",
+      type: "order",
+      cefr: "A2",
+      theme: "vie quotidienne",
+      gapCategory: "syntaxe",
+      tokens: ["I", "usually", "have", "breakfast", "at", "eight", "o'clock", "."],
+      audioText: "I usually have breakfast at eight o'clock.",
+      explanation: "Adverbe de fréquence « usually » avant le verbe principal « have »."
+    },
+    {
+      id: "en-order-10",
+      lang: "en",
+      type: "order",
       cefr: "B1",
-      theme: "actualité",
-      gapCategory: "grammaire",
-      sentence: "If you ___ harder, you will pass the exam.",
-      answers: ["work"],
-      audioText: "If you work harder, you will pass the exam.",
-      explanation: "Conditionnel type 1 : après « if », on utilise le présent simple (« work »), jamais « will »."
+      theme: "culture",
+      gapCategory: "syntaxe",
+      tokens: ["The", "museum", "is", "open", "every", "day", "except", "Monday", "."],
+      audioText: "The museum is open every day except Monday.",
+      explanation: "'Except' = sauf. L'ordre sujet + verbe + complement respecte la syntaxe anglaise."
+    },
+    {
+      id: "en-read-09",
+      lang: "en",
+      type: "reading",
+      cefr: "B1",
+      theme: "voyage",
+      gapCategory: "comprehension",
+      text: "The train to Lisbon departs from platform 4 at 10:15 a.m. Please have your ticket ready before boarding.",
+      question: "From which platform does the train to Lisbon depart?",
+      options: ["Platform 3", "Platform 4", "Platform 5", "Platform 6"],
+      correctIndex: 1,
+      explanation: "'Platform 4' est indique dans le texte : 'departs from platform 4'. 'Boarding' = l'embarquement.",
+      audioText: "The train to Lisbon departs from platform 4 at 10:15 a.m. Please have your ticket ready before boarding."
+    },
+    {
+      id: "en-order-11",
+      lang: "en",
+      type: "order",
+      cefr: "B2",
+      theme: "politique",
+      gapCategory: "syntaxe",
+      tokens: ["The", "government", "has", "announced", "a", "new", "law", "to", "protect", "the", "environment", "."],
+      audioText: "The government has announced a new law to protect the environment.",
+      explanation: "'Has announced' = present perfect pour une action recente avec un effet actuel. 'To protect' = pour proteger (finalite)."
     }
   ],
 

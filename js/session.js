@@ -99,7 +99,12 @@ function isReadingChoiceCorrect(question, answer) {
 export function isOrderCorrect(item, orderedTokens) {
   if (!Array.isArray(orderedTokens) || !Array.isArray(item.tokens)) return false;
   if (orderedTokens.length !== item.tokens.length) return false;
-  return item.tokens.every((token, index) => orderedTokens[index] === token);
+  const norm = (t) =>
+    String(t)
+      .replace(/\s+([,.!?])/g, "$1")
+      .replace(/[.!?]+$/, "")
+      .trim();
+  return item.tokens.every((token, index) => norm(orderedTokens[index]) === norm(token));
 }
 
 /** Retourne la réponse attendue pour affichage (pour reading/order/cloze). */
